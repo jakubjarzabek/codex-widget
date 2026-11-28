@@ -1,0 +1,4 @@
+tests/CodexUsage.Tests/Golden/** -text
+tests/CodexUsage.Tests/Fixtures/** -text
+tests/CodexUsage.Tests/Data/** -text
+src/CodexUsage/Pricing/Data/** -text
