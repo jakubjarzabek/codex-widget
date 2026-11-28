@@ -102,7 +102,7 @@ internal static class ModelAliases
             }
             return map;
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return null;
         }

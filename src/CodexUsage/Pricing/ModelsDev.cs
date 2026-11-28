@@ -430,7 +430,7 @@ internal sealed partial class PricingMap
         {
             document = JsonDocument.Parse(json);
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return null;
         }
@@ -472,7 +472,7 @@ internal sealed partial class PricingMap
                 }
                 return models;
             }
-            catch (SerdeException)
+            catch (JsonException)
             {
                 return null;
             }
@@ -491,7 +491,7 @@ internal sealed partial class PricingMap
 
     private static ModelsDevProvider ParseProvider(JsonElement element)
     {
-        var provider = new ModelsDevProvider { Id = SerdeNumber.OptionalString(element, "id") };
+        var provider = new ModelsDevProvider { Id = JsonValues.OptionalString(element, "id") };
         foreach (JsonProperty property in element.GetProperty("models").EnumerateObject())
         {
             provider.Models[property.Name] = ParseModel(property.Value);
@@ -507,7 +507,7 @@ internal sealed partial class PricingMap
         }
         if (value.ValueKind != JsonValueKind.Object)
         {
-            throw new SerdeException("invalid type: expected struct");
+            throw new JsonException("invalid type: expected struct");
         }
         return value;
     }
@@ -520,14 +520,14 @@ internal sealed partial class PricingMap
         }
         if (value.ValueKind != JsonValueKind.Array)
         {
-            throw new SerdeException("invalid type: expected sequence");
+            throw new JsonException("invalid type: expected sequence");
         }
         var list = new List<string>();
         foreach (JsonElement item in value.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.String)
             {
-                throw new SerdeException("invalid type: expected string");
+                throw new JsonException("invalid type: expected string");
             }
             list.Add(item.GetString()!);
         }
@@ -539,43 +539,43 @@ internal sealed partial class PricingMap
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
-            throw new SerdeException("invalid type: expected struct");
+            throw new JsonException("invalid type: expected struct");
         }
-        var model = new ModelsDevModel { Id = SerdeNumber.OptionalString(element, "id") };
+        var model = new ModelsDevModel { Id = JsonValues.OptionalString(element, "id") };
         if (Object(element, "cost") is { } cost)
         {
             var parsed = new ModelsDevCost
             {
-                Input = SerdeNumber.OptionalF64(cost, "input"),
-                Output = SerdeNumber.OptionalF64(cost, "output"),
-                CacheRead = SerdeNumber.OptionalF64(cost, "cache_read"),
-                CacheWrite = SerdeNumber.OptionalF64(cost, "cache_write"),
+                Input = JsonValues.OptionalF64(cost, "input"),
+                Output = JsonValues.OptionalF64(cost, "output"),
+                CacheRead = JsonValues.OptionalF64(cost, "cache_read"),
+                CacheWrite = JsonValues.OptionalF64(cost, "cache_write"),
             };
             if (cost.TryGetProperty("tiers", out JsonElement tiers) && tiers.ValueKind != JsonValueKind.Null)
             {
                 if (tiers.ValueKind != JsonValueKind.Array)
                 {
-                    throw new SerdeException("invalid type: expected sequence");
+                    throw new JsonException("invalid type: expected sequence");
                 }
                 parsed.Tiers = [];
                 foreach (JsonElement tier in tiers.EnumerateArray())
                 {
                     if (tier.ValueKind != JsonValueKind.Object)
                     {
-                        throw new SerdeException("invalid type: expected struct");
+                        throw new JsonException("invalid type: expected struct");
                     }
                     var costTier = new ModelsDevCostTier
                     {
-                        Input = SerdeNumber.OptionalF64(tier, "input"),
-                        Output = SerdeNumber.OptionalF64(tier, "output"),
-                        CacheRead = SerdeNumber.OptionalF64(tier, "cache_read"),
-                        CacheWrite = SerdeNumber.OptionalF64(tier, "cache_write"),
+                        Input = JsonValues.OptionalF64(tier, "input"),
+                        Output = JsonValues.OptionalF64(tier, "output"),
+                        CacheRead = JsonValues.OptionalF64(tier, "cache_read"),
+                        CacheWrite = JsonValues.OptionalF64(tier, "cache_write"),
                     };
                     if (Object(tier, "tier") is { } bound)
                     {
                         costTier.HasBound = true;
-                        costTier.BoundKind = SerdeNumber.OptionalString(bound, "type");
-                        costTier.BoundSize = SerdeNumber.OptionalU64(bound, "size");
+                        costTier.BoundKind = JsonValues.OptionalString(bound, "type");
+                        costTier.BoundSize = JsonValues.OptionalU64(bound, "size");
                     }
                     parsed.Tiers.Add(costTier);
                 }
@@ -585,7 +585,7 @@ internal sealed partial class PricingMap
         if (Object(element, "limit") is { } limit)
         {
             model.HasLimit = true;
-            model.LimitContext = SerdeNumber.OptionalU64(limit, "context");
+            model.LimitContext = JsonValues.OptionalU64(limit, "context");
         }
         if (Object(element, "modalities") is { } modalities)
         {
@@ -599,7 +599,7 @@ internal sealed partial class PricingMap
         {
             if (exactOnly.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
-                throw new SerdeException("invalid type: expected bool");
+                throw new JsonException("invalid type: expected bool");
             }
             model.ExactOnly = exactOnly.ValueKind == JsonValueKind.True;
         }

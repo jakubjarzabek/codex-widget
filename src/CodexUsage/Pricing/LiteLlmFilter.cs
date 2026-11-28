@@ -30,7 +30,7 @@ internal static class LiteLlmFilter
         {
             document = JsonDocument.Parse(json);
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return null;
         }
@@ -188,7 +188,7 @@ internal static class LiteLlmFilter
             }
             return providers.ToList();
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return null;
         }
@@ -198,7 +198,7 @@ internal static class LiteLlmFilter
     {
         if (LastProperty(rates, field) is { ValueKind: JsonValueKind.Number } value)
         {
-            return SerdeNumber.ToF64(value) > 0.0;
+            return JsonValues.ToF64(value) > 0.0;
         }
         return false;
     }

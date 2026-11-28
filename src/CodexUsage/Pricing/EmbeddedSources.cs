@@ -87,15 +87,15 @@ internal static class EmbeddedSources
             }
             return new LiteLlmSources
             {
-                DirectProviders = Strings(direct) ?? throw new JsonException(),
+                DirectProviders = Strings(direct) ?? throw new System.Text.Json.JsonException(),
                 ZeroTokenRateUnpricedProviders = root.TryGetProperty("zeroTokenRateUnpricedProviders", out JsonElement zero)
-                    ? Strings(zero) ?? throw new JsonException() : [],
+                    ? Strings(zero) ?? throw new System.Text.Json.JsonException() : [],
                 PaidHostProviders = root.TryGetProperty("paidHostProviders", out JsonElement paid)
-                    ? Strings(paid) ?? throw new JsonException() : [],
+                    ? Strings(paid) ?? throw new System.Text.Json.JsonException() : [],
                 Embedded = root.TryGetProperty("embedded", out JsonElement embedded) ? Rules(embedded) : [],
             };
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return null;
         }

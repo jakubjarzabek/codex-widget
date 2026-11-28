@@ -1,4 +1,6 @@
+using System.Text.Json;
 using CodexUsage.Pricing;
+using JsonException = CodexUsage.Pricing.JsonException;
 using PricingRate = CodexUsage.Pricing.Pricing;
 
 namespace CodexUsage.Tests.Pricing;
@@ -519,20 +521,22 @@ public class MapBuildingTests
         Assert.Equal(3.0 / 1_000_000.0, pricing.Rows.Get("claude-test")!.Rates().Input);
     }
 
-    // ---- serde number emulation and filter ----
+    // ---- JSON number reading and filter ----
 
     [Fact]
-    public void SerdeFloatParsingMatchesTheRustDefaultParser()
+    public void RatesAreParsedWithCorrectRounding()
     {
-        // build.rs FLOAT_PROBE: serde_json's default parser misrounds this rate by one ULP; the correctly rounded
-        // value must therefore differ from what the port produces.
-        double correct = double.Parse("1.4999999999999999e-07", System.Globalization.CultureInfo.InvariantCulture);
-        double serde = SerdeNumber.ParseFloat("1.4999999999999999e-07");
-        Assert.NotEqual(BitConverter.DoubleToInt64Bits(correct), BitConverter.DoubleToInt64Bits(serde));
-        // Short decimals are exact for both parsers.
-        Assert.Equal(1.25e-6, SerdeNumber.ParseFloat("1.25e-06"));
-        Assert.Equal(0.5, SerdeNumber.ParseFloat("0.5"));
-        Assert.Equal(272000.0, SerdeNumber.ParseFloat("272000"));
+        // build.rs FLOAT_PROBE: serde_json's default parser misrounds this rate by one ULP (to 1.5000000000000002e-07);
+        // the port deliberately uses the correctly rounded .NET parser instead.
+        using var doc = JsonDocument.Parse("""{"a":1.4999999999999999e-07,"b":1.25e-06,"c":0.5,"d":272000}""");
+        JsonElement root = doc.RootElement;
+        Assert.Equal(1.5e-07, JsonValues.OptionalF64(root, "a"));
+        Assert.Equal(1.25e-6, JsonValues.OptionalF64(root, "b"));
+        Assert.Equal(0.5, JsonValues.OptionalF64(root, "c"));
+        Assert.Equal(272000.0, JsonValues.OptionalF64(root, "d"));
+        Assert.Equal(272000UL, JsonValues.OptionalU64(root, "d"));
+        Assert.Null(JsonValues.OptionalF64(root, "missing"));
+        Assert.Throws<JsonException>(() => { _ = JsonValues.OptionalU64(root, "c"); });
     }
 
     [Fact]

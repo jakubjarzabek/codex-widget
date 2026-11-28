@@ -38,7 +38,7 @@ internal sealed partial class PricingMap
         {
             document = JsonDocument.Parse(json);
         }
-        catch (JsonException)
+        catch (System.Text.Json.JsonException)
         {
             return 0;
         }
@@ -155,18 +155,18 @@ internal sealed partial class PricingMap
             // Value maps keep the last duplicate; JsonElement.TryGetProperty returns the last one as well.
             var pricing = new LiteLlmPricing
             {
-                InputCostPerToken = SerdeNumber.OptionalF64(value, "input_cost_per_token"),
-                OutputCostPerToken = SerdeNumber.OptionalF64(value, "output_cost_per_token"),
-                CacheCreationInputTokenCost = SerdeNumber.OptionalF64(value, "cache_creation_input_token_cost"),
-                CacheCreationInputTokenCostAbove1hr = SerdeNumber.OptionalF64(value, "cache_creation_input_token_cost_above_1hr"),
-                CacheCreationInputTokenCostAbove1hrAbove200kTokens = SerdeNumber.OptionalF64(value, "cache_creation_input_token_cost_above_1hr_above_200k_tokens"),
-                CacheReadInputTokenCost = SerdeNumber.OptionalF64(value, "cache_read_input_token_cost"),
-                InputCostPerTokenAbove200kTokens = SerdeNumber.OptionalF64(value, "input_cost_per_token_above_200k_tokens"),
-                OutputCostPerTokenAbove200kTokens = SerdeNumber.OptionalF64(value, "output_cost_per_token_above_200k_tokens"),
-                CacheCreationInputTokenCostAbove200kTokens = SerdeNumber.OptionalF64(value, "cache_creation_input_token_cost_above_200k_tokens"),
-                CacheReadInputTokenCostAbove200kTokens = SerdeNumber.OptionalF64(value, "cache_read_input_token_cost_above_200k_tokens"),
-                MaxInputTokens = SerdeNumber.OptionalU64(value, "max_input_tokens"),
-                LitellmProvider = SerdeNumber.OptionalString(value, "litellm_provider"),
+                InputCostPerToken = JsonValues.OptionalF64(value, "input_cost_per_token"),
+                OutputCostPerToken = JsonValues.OptionalF64(value, "output_cost_per_token"),
+                CacheCreationInputTokenCost = JsonValues.OptionalF64(value, "cache_creation_input_token_cost"),
+                CacheCreationInputTokenCostAbove1hr = JsonValues.OptionalF64(value, "cache_creation_input_token_cost_above_1hr"),
+                CacheCreationInputTokenCostAbove1hrAbove200kTokens = JsonValues.OptionalF64(value, "cache_creation_input_token_cost_above_1hr_above_200k_tokens"),
+                CacheReadInputTokenCost = JsonValues.OptionalF64(value, "cache_read_input_token_cost"),
+                InputCostPerTokenAbove200kTokens = JsonValues.OptionalF64(value, "input_cost_per_token_above_200k_tokens"),
+                OutputCostPerTokenAbove200kTokens = JsonValues.OptionalF64(value, "output_cost_per_token_above_200k_tokens"),
+                CacheCreationInputTokenCostAbove200kTokens = JsonValues.OptionalF64(value, "cache_creation_input_token_cost_above_200k_tokens"),
+                CacheReadInputTokenCostAbove200kTokens = JsonValues.OptionalF64(value, "cache_read_input_token_cost_above_200k_tokens"),
+                MaxInputTokens = JsonValues.OptionalU64(value, "max_input_tokens"),
+                LitellmProvider = JsonValues.OptionalString(value, "litellm_provider"),
             };
             if (value.TryGetProperty("provider_specific_entry", out JsonElement entry) && entry.ValueKind != JsonValueKind.Null)
             {
@@ -175,12 +175,12 @@ internal sealed partial class PricingMap
                     return null;
                 }
                 pricing.HasProviderSpecificEntry = true;
-                pricing.ProviderSpecificFast = SerdeNumber.OptionalF64(entry, "fast");
-                pricing.ProviderSpecificFlex = SerdeNumber.OptionalF64(entry, "flex");
+                pricing.ProviderSpecificFast = JsonValues.OptionalF64(entry, "fast");
+                pricing.ProviderSpecificFlex = JsonValues.OptionalF64(entry, "flex");
             }
             return pricing.InputCostPerToken.HasValue && pricing.OutputCostPerToken.HasValue ? pricing : null;
         }
-        catch (SerdeException)
+        catch (JsonException)
         {
             return null;
         }
