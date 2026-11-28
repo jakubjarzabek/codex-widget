@@ -23,12 +23,26 @@ internal sealed class LiteLlmSources
     public List<EmbeddedRule> Embedded { get; init; } = [];
 }
 
-// Port of embedded.rs + build.rs: what the Rust build embeds, produced here at runtime from the same inputs.
-// build.rs: `paidHostProviders` is computed from the unfiltered LiteLLM snapshot and the models.dev snapshot and
-// injected into litellm-sources.json; the LiteLLM snapshot is then filtered with the `embedded` rules.
+// Port of embedded.rs + build.rs: what the Rust build embeds. The build-time work (computing `paidHostProviders`
+// from the unfiltered LiteLLM snapshot + models.dev and filtering the snapshot with the `embedded` rules) is done
+// by tools/PricingDataGen, which writes the gzipped files under Pricing/Data. The shipped LiteLLM rows are a trimmed
+// subset (OpenAI/Claude/Gemini), a deliberate deviation from ccusage; tests load the full ccusage set through
+// UseLiteLlmPricingForTests.
 internal static class EmbeddedSources
 {
     private static readonly Lazy<Snapshot> Data = new(BuildSnapshot, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static string? s_testLiteLlmPricing;
+
+    // Test seam: must be called before the snapshot is first used.
+    internal static void UseLiteLlmPricingForTests(string json)
+    {
+        if (Data.IsValueCreated)
+        {
+            throw new InvalidOperationException("embedded sources already loaded");
+        }
+        s_testLiteLlmPricing = json;
+    }
 
     private sealed record Snapshot(LiteLlmSources? Sources, string FilteredLiteLlmJson, string ModelsDevJson);
 
@@ -47,17 +61,13 @@ internal static class EmbeddedSources
     private static Snapshot BuildSnapshot()
     {
         LiteLlmSources? sources = Parse(SpeedMultipliers.ReadResource("litellm-sources.json"));
-        string litellm = SpeedMultipliers.ReadResource("litellm-pricing.json");
+        string litellm = s_testLiteLlmPricing ?? SpeedMultipliers.ReadResource("litellm-pricing.json");
         string modelsDev = SpeedMultipliers.ReadResource("models-dev-pricing.json");
         if (sources == null)
         {
             return new Snapshot(null, "{}", modelsDev);
         }
-        sources.PaidHostProviders = LiteLlmFilter.PaidHostProviders(litellm, modelsDev)
-            ?? throw new InvalidOperationException("list paid hosts");
-        string filtered = LiteLlmFilter.FilterPricingJson(litellm, sources)
-            ?? throw new InvalidOperationException("filter LiteLLM pricing JSON");
-        return new Snapshot(sources, filtered, modelsDev);
+        return new Snapshot(sources, litellm, modelsDev);
     }
 
     internal static LiteLlmSources? Parse(string json)

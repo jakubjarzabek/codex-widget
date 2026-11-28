@@ -61,9 +61,10 @@ internal sealed class SpeedMultipliers
 
     internal static string ReadResource(string fileName)
     {
-        using Stream stream = typeof(SpeedMultipliers).Assembly.GetManifestResourceStream(ResourcePrefix + fileName)
+        using Stream stream = typeof(SpeedMultipliers).Assembly.GetManifestResourceStream(ResourcePrefix + fileName + ".gz")
             ?? throw new InvalidOperationException("missing embedded resource " + fileName);
-        using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false));
+        using var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Decompress);
+        using var reader = new StreamReader(gzip, new System.Text.UTF8Encoding(false));
         return reader.ReadToEnd();
     }
 }

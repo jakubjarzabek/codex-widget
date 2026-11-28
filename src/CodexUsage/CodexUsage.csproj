@@ -13,7 +13,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CodexUsage.Tests" />
-    <EmbeddedResource Include="Pricing\Data\*.json" LogicalName="CodexUsage.Pricing.Data.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="PricingDataGen" />
+    <EmbeddedResource Include="Pricing\Data\*.json.gz" LogicalName="CodexUsage.Pricing.Data.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

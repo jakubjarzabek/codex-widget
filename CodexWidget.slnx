@@ -13,5 +13,6 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CodexUsage.Cli/CodexUsage.Cli.csproj" />
+    <Project Path="tools/PricingDataGen/PricingDataGen.csproj" />
   </Folder>
 </Solution>
