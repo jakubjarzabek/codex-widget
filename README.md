@@ -64,29 +64,3 @@ dotnet run --project tools/CodexUsage.Cli -- daily --json --offline
 
 Set `CCUSAGE_TEST_NOW` to fix the current time, as ccusage does for tests.
 
-## Cross-checking against ccusage
-
-Seed a Codex home tree (for example the golden test fixtures), then run both commands with `CODEX_HOME=<work>,<personal>`, `TZ=UTC` and `CCUSAGE_TEST_NOW=2026-01-02T12:00:00Z`, and compare the outputs:
-
-```bash
-npx -y ccusage@20.1.2 codex daily --offline --json --timezone UTC
-dotnet run --project tools/CodexUsage.Cli -- daily --offline --json --timezone UTC
-```
-
-Repeat for `monthly`, for `--speed fast` or `--speed flex`, and for online mode (without `--offline`).
-
-## Re-syncing with a newer ccusage tag
-
-1. Download the source of the new ccusage tag (`vX.Y.Z`).
-2. Diff the files that the port follows between the old and new tags, for example:
-   ```bash
-   git diff v20.1.2 vX.Y.Z -- rust/adapters/codex rust/adapters/common rust/crates/ccusage-core/src/pricing* rust/crates/ccusage-core/src/model_aliases.rs rust/crates/ccusage-pricing-snapshots
-   ```
-3. Port each change. Every C# file names its Rust origin in a `// Port of ...` comment.
-4. Refresh the embedded data in `src/CodexUsage/Pricing/Data/`: the LiteLLM JSON at the commit pinned by the new tag's snapshot crate, plus the models.dev and override JSON files.
-5. Refresh the golden snapshots in `tests/CodexUsage.Tests/Golden/` from `rust/crates/ccusage/tests/snapshots/golden__codex__*.snap`, with the insta header stripped.
-6. Run `dotnet test` and the `npx` cross-check above.
-
-## Licence and notices
-
-CodexWidget is a port of ccusage, which is MIT licensed. Bundled pricing data and NuGet dependencies have their own licences. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
