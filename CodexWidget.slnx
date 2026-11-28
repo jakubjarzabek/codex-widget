@@ -1,0 +1,17 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/CodexUsage/CodexUsage.csproj" />
+    <Project Path="src/CodexWidget/CodexWidget.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodexUsage.Tests/CodexUsage.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CodexUsage.Cli/CodexUsage.Cli.csproj" />
+  </Folder>
+</Solution>
