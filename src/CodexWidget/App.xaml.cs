@@ -34,14 +34,16 @@ public partial class App : Application
         };
 
         DateTimeOffset? fixedNow = null;
+        string? configPath = null;
         for (int i = 0; i + 1 < e.Args.Length; i++)
         {
             if (e.Args[i] == "--now" && DateTimeOffset.TryParse(e.Args[i + 1], CultureInfo.InvariantCulture,
                     DateTimeStyles.RoundtripKind, out var n))
                 fixedNow = n;
+            if (e.Args[i] == "--config") configPath = e.Args[i + 1];
         }
 
-        _window = new MainWindow(fixedNow);
+        _window = new MainWindow(fixedNow, configPath);
         _window.Show();
     }
 

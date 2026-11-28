@@ -7,7 +7,7 @@ using PricingRates = CodexUsage.Pricing.Pricing;
 namespace CodexUsage.Report;
 
 // Port of cli types.rs: CostMode (default Auto; only Display differs from the others in the codex report).
-internal enum CostMode
+public enum CostMode
 {
     Auto,
     Calculate,

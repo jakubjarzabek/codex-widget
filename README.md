@@ -33,6 +33,7 @@ dotnet run --project src/CodexWidget
 Debugging options:
 
 - `--now <iso>`: use a fixed "now", for example `--now 2026-01-02T12:00:00Z`.
+- `--config <path>`: use this `ccusage.json` instead of discovering one.
 - `CODEX_HOME`: comma-separated list of Codex homes to read, for example `CODEX_HOME=work,personal`. The default is `~/.codex`.
 
 Files used by the widget:
@@ -45,8 +46,10 @@ Right-click menu (also on the tray icon):
 - Refresh now
 - Always on top
 - Start with Windows
-- Pricing: Online / Offline
+- Pricing: Auto (ccusage.json) / Online / Offline
 - Exit
+
+The widget follows the user's `ccusage.json` (discovered like ccusage does, except the working directory is not searched; `--config` overrides). It honours the custom model prices, mode, timezone, offline setting and Codex speed. It ignores date windows (`since`/`until`), `noCost` and display options. "Pricing: Auto" (the default) uses the config's offline setting; Online and Offline override it. The file is watched and changes refresh the widget after about 3 s. The tooltip footer shows the effective pricing, the config path (or "none") and any config error.
 
 Hovering over the widget shows today's and month-to-date usage by model. Fallback-attributed models are marked "≈", and unpriced models show "no price".
 
@@ -62,5 +65,5 @@ Run it from source with:
 dotnet run --project tools/CodexUsage.Cli -- daily --json --offline
 ```
 
-Set `CCUSAGE_TEST_NOW` to fix the current time, as ccusage does for tests.
+Set `CCUSAGE_TEST_NOW` to fix the current time. Note that the released ccusage ignores `CCUSAGE_TEST_NOW` (it needs the `test-clock` cargo feature), so only `daily`/`monthly` outputs are comparable with it on fixture data.
 

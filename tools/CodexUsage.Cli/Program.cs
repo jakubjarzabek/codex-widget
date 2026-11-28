@@ -1,13 +1,15 @@
 ﻿using System.Globalization;
 using System.Text;
 using CodexUsage;
+using CodexUsage.Config;
 using CodexUsage.Report;
 
 internal static class Program
 {
     private const string UsageText =
-        "usage: codexusage <daily|monthly|today> --json [--offline|-O] [--timezone|-z <tz>] " +
-        "[--since|-s <date>] [--until|-u <date>] [--speed <auto|standard|flex|fast>]";
+        "usage: codexusage <daily|monthly|today|statusline> --json [--offline|-O] [--no-offline] [--timezone|-z <tz>] " +
+        "[--since|-s <date>] [--until|-u <date>] [--speed <auto|standard|flex|fast>] " +
+        "[--mode|-m <auto|calculate|display>] [--config <path>]";
 
     private static readonly string[] DateFormats = ["yyyy-MM-dd", "yyyyMMdd"];
 
@@ -15,11 +17,13 @@ internal static class Program
     {
         ReportKind? kind = null;
         bool json = false;
-        PricingMode pricing = PricingMode.Online;
+        PricingMode? pricing = null;
         string? timeZone = null;
         DateOnly? since = null;
         DateOnly? until = null;
-        SpeedOption speed = SpeedOption.Auto;
+        SpeedOption? speed = null;
+        CostMode? mode = null;
+        string? configPath = null;
 
         int i = 0;
         while (i < args.Length)
@@ -38,13 +42,15 @@ internal static class Program
 
             switch (arg)
             {
+                case "codex" when inline is null && kind is null:
+                    break; // `ccusage codex <report>`: the agent name is implied
                 case "daily" when inline is null:
                     kind = ReportKind.Daily;
                     break;
                 case "monthly" when inline is null:
                     kind = ReportKind.Monthly;
                     break;
-                case "today" when inline is null:
+                case "today" or "statusline" when inline is null:
                     kind = ReportKind.Today;
                     break;
                 case "--json" or "-j" when inline is null:
@@ -53,10 +59,32 @@ internal static class Program
                 case "--offline" or "-O" when inline is null:
                     pricing = PricingMode.Offline;
                     break;
+                case "--no-offline" when inline is null:
+                    pricing = PricingMode.Online;
+                    break;
                 case "--timezone" or "-z":
                     if (!TryTakeValue(args, ref i, inline, out timeZone))
                         return UsageError();
                     break;
+                case "--config":
+                    if (!TryTakeValue(args, ref i, inline, out configPath))
+                        return UsageError();
+                    break;
+                case "--mode" or "-m":
+                {
+                    if (!TryTakeValue(args, ref i, inline, out string value))
+                        return UsageError();
+                    switch (value)
+                    {
+                        case "auto": mode = CostMode.Auto; break;
+                        case "calculate": mode = CostMode.Calculate; break;
+                        case "display": mode = CostMode.Display; break;
+                        default:
+                            Console.Error.WriteLine($"Invalid cost mode '{value}'");
+                            return 2;
+                    }
+                    break;
+                }
                 case "--since" or "-s":
                 {
                     if (!TryTakeValue(args, ref i, inline, out string value))
@@ -91,7 +119,9 @@ internal static class Program
                         case "standard": speed = SpeedOption.Standard; break;
                         case "flex": speed = SpeedOption.Flex; break;
                         case "fast": speed = SpeedOption.Fast; break;
-                        default: return UsageError();
+                        default:
+                            Console.Error.WriteLine($"Invalid speed option '{value}'");
+                            return 2;
                     }
                     break;
                 }
@@ -124,12 +154,20 @@ internal static class Program
             now = DateTimeOffset.UtcNow;
         }
 
-        var request = new ReportRequest(kind.Value, null, now, timeZone, pricing, speed, since, until);
+        // ccusage.json: --config <path> is strict (errors are fatal), otherwise ccusage discovery (cwd/.ccusage first).
+        ConfigSource config = configPath is null ? ConfigSource.Discover(includeWorkingDirectory: true) : ConfigSource.Explicit(configPath);
+        var request = new ReportRequest(kind.Value, null, now, timeZone, pricing, speed, since, until, mode, config);
 
-        string output;
+        RenderedReport report;
         try
         {
-            output = CodexReport.RenderJson(request);
+            report = CodexReport.Render(request);
+        }
+        catch (ConfigException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Console.Error.WriteLine("Run 'ccusage --help' for usage.");
+            return 2;
         }
         catch (Exception ex)
         {
@@ -137,7 +175,10 @@ internal static class Program
             return 1;
         }
 
-        WriteStdout(output);
+        // Config warnings go to stderr only (ccusage prints them as `WARN {warning}`); stdout stays byte-exact.
+        foreach (string warning in report.Warnings)
+            Console.Error.WriteLine($"WARN {warning}");
+        WriteStdout(report.Json);
         return 0;
     }
 

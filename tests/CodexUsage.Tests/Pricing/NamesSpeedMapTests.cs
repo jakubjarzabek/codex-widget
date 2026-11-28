@@ -99,8 +99,6 @@ public class NamesSpeedMapTests
         Assert.Equal(765_432UL, online.ContextLimitWithLive("gpt-reserve", () => modelsDev));
     }
 
-    [Fact(Skip = "Needs user pricing overrides (names.rs:190 an_alias_to_a_google_spelling_reaches_the_gemini_row_when_resolving_and_as_an_override_base); the alias-resolution half is covered by AnAliasToAGoogleSpellingReachesTheGeminiRow.")]
-    public void AnAliasToAGoogleSpellingReachesTheGeminiRowWhenResolvingAndAsAnOverrideBase() { }
 
     [Fact]
     public void AnAliasToAGoogleSpellingReachesTheGeminiRow()

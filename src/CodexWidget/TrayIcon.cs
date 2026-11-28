@@ -10,9 +10,9 @@ namespace CodexWidget;
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly ToolStripMenuItem _top, _auto, _online, _offline;
+    private readonly ToolStripMenuItem _top, _auto, _pAuto, _online, _offline;
 
-    public TrayIcon(Action refresh, Action<bool> setTop, Action<bool> setAuto, Action<bool> setOnline, Action exit)
+    public TrayIcon(Action refresh, Action<bool> setTop, Action<bool> setAuto, Action<PricingChoice> setPricing, Action exit)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Refresh now", null, (_, _) => refresh());
@@ -22,10 +22,13 @@ public sealed class TrayIcon : IDisposable
         _auto.Click += (_, _) => setAuto(!_auto.Checked);
         menu.Items.Add(_top);
         menu.Items.Add(_auto);
+        _pAuto = new ToolStripMenuItem("Pricing: Auto (ccusage.json)");
+        _pAuto.Click += (_, _) => setPricing(PricingChoice.Auto);
         _online = new ToolStripMenuItem("Pricing: Online");
-        _online.Click += (_, _) => setOnline(true);
+        _online.Click += (_, _) => setPricing(PricingChoice.Online);
         _offline = new ToolStripMenuItem("Pricing: Offline");
-        _offline.Click += (_, _) => setOnline(false);
+        _offline.Click += (_, _) => setPricing(PricingChoice.Offline);
+        menu.Items.Add(_pAuto);
         menu.Items.Add(_online);
         menu.Items.Add(_offline);
         menu.Items.Add("Exit", null, (_, _) => exit());
@@ -33,12 +36,13 @@ public sealed class TrayIcon : IDisposable
         _icon = new NotifyIcon { Icon = CreateIcon(), ContextMenuStrip = menu, Text = "Codex today", Visible = true };
     }
 
-    public void Sync(bool top, bool auto, bool online)
+    public void Sync(bool top, bool auto, PricingChoice pricing)
     {
         _top.Checked = top;
         _auto.Checked = auto;
-        _online.Checked = online;
-        _offline.Checked = !online;
+        _pAuto.Checked = pricing == PricingChoice.Auto;
+        _online.Checked = pricing == PricingChoice.Online;
+        _offline.Checked = pricing == PricingChoice.Offline;
     }
 
     public void SetText(string text) => _icon.Text = text.Length > 63 ? text[..63] : text;

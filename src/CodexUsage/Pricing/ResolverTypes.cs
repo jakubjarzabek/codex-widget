@@ -235,3 +235,42 @@ internal readonly struct PricingHandle
     public Pricing WithRatesAt(long? timestampMs) =>
         timestampMs is { } timestamp && _schedule is { } schedule ? _rates.At(schedule, timestamp) : _rates;
 }
+
+// Port of resolve.rs: AgentModel. The `[agent] model` display label is what the pi and openclaw adapters pass to the
+// resolver; only a user override keyed by that exact label (or by the bare id) can match it. The Codex adapter
+// logs unlabeled model ids and calls PricingIdentity / FindHandle with them, so a "[codex] X" key never matches.
+internal sealed class AgentModel
+{
+    private readonly string _raw;
+
+    private AgentModel(string raw, string display)
+    {
+        _raw = raw;
+        Display = display;
+    }
+
+    public string Display { get; }
+
+    // Port of resolve.rs: AgentModel::new
+    public static AgentModel New(string agent, string raw) => new(raw, "[" + agent + "] " + raw);
+
+    // Port of resolve.rs: AgentModel::candidates
+    public (string Model, MatchKind Kind)[] Candidates() => [(Display, MatchKind.StrictExact), (_raw, MatchKind.Fuzzy)];
+
+    // Port of resolve.rs: AgentModel::overriding_candidate
+    public (string Model, MatchKind Kind)? OverridingCandidate(PricingMap? pricing)
+    {
+        if (pricing == null)
+        {
+            return null;
+        }
+        foreach (string model in new[] { Display, _raw })
+        {
+            if (pricing.HasUserOverride(model))
+            {
+                return (model, MatchKind.Fuzzy);
+            }
+        }
+        return null;
+    }
+}

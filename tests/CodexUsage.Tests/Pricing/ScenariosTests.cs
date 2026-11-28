@@ -14,9 +14,9 @@ public class ScenariosTests
     public void ResolverScenariosOnTheEmbeddedTables()
     {
         var (passed, skipped) = CheckCases(PricingMap.LoadEmbedded(), File.ReadAllText(CasesPath));
-        // 16 cases name user pricing overrides (out of scope) and are skipped; every other case passes.
-        Assert.Equal(16, skipped.Count);
-        Assert.True(passed >= 129, "passed " + passed);
+        // All 145 cases pass, including the 16 that configure user pricing overrides.
+        Assert.Empty(skipped);
+        Assert.Equal(145, passed);
     }
 
     internal static (int Passed, List<string> Skipped) CheckCases(PricingMap baseMap, string cases)
@@ -31,11 +31,6 @@ public class ScenariosTests
                 throw new InvalidOperationException("invalid resolver case " + line);
             }
             string @case = fields[0], label = fields[1], candidatesText = fields[2], expectedText = fields[3], stepText = fields[4], key = fields[5], overrides = fields[6];
-            if (overrides.Length > 0)
-            {
-                skipped.Add(@case);
-                continue;
-            }
             BillingRoute? route = (fields.Length > 7 ? fields[7] : "") switch
             {
                 "" => null,
@@ -68,6 +63,17 @@ public class ScenariosTests
                 _ => throw new InvalidOperationException(name + ": unknown resolution step " + stepText),
             };
             PricingMap map = baseMap;
+            var overrideItems = overrides.Split(',').Where(entry => entry.Length > 0).Select(entry =>
+            {
+                int colon = entry.IndexOf(':');
+                string[] rates = entry.Substring(colon + 1).Split('/');
+                double? Rate(string value) => value.Length > 0 ? double.Parse(value, CultureInfo.InvariantCulture) / 1e6 : null;
+                return (entry.Substring(0, colon), new PricingOverride { InputCostPerToken = Rate(rates[0]), OutputCostPerToken = Rate(rates[1]) });
+            }).ToArray();
+            if (overrideItems.Length > 0)
+            {
+                map = baseMap.WithOverrides(overrideItems);
+            }
             var found = map.Explain(label, candidates) ?? throw new Xunit.Sdk.XunitException(name + ": unpriced");
             Assert.Equal((step, key), (found.Step, found.RowKey));
 

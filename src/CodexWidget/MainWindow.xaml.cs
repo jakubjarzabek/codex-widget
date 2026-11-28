@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CodexUsage;
+using CodexUsage.Report;
 
 namespace CodexWidget;
 
@@ -15,7 +16,7 @@ public partial class MainWindow : Window
 
     private readonly ViewModel _vm = new();
     private readonly Settings _settings = Settings.Load();
-    private readonly UsageService _service = new();
+    private readonly UsageService _service;
     private readonly DateTimeOffset? _fixedNow;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(60) };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -29,14 +30,19 @@ public partial class MainWindow : Window
         Padding = new Thickness(10),
     };
 
-    private MenuItem _topItem = null!, _autoItem = null!, _onlineItem = null!, _offlineItem = null!;
+    private MenuItem _topItem = null!, _autoItem = null!, _pAutoItem = null!, _onlineItem = null!, _offlineItem = null!;
+    private readonly List<FileSystemWatcher> _cfgWatchers = [];
+    private List<string> _cfgWatched = [];
     private bool _loading, _pending;
     private UsageSnapshot? _snapshot;
     private string? _error;
 
-    public MainWindow(DateTimeOffset? fixedNow)
+    public MainWindow(DateTimeOffset? fixedNow, string? configPath = null)
     {
         _fixedNow = fixedNow;
+        _service = new UsageService(null, configPath != null
+            ? ConfigSource.Explicit(configPath)
+            : ConfigSource.Discover(includeWorkingDirectory: false));
         InitializeComponent();
         DataContext = _vm;
         Topmost = _settings.AlwaysOnTop;
@@ -50,7 +56,7 @@ public partial class MainWindow : Window
             () => RequestRefresh(),
             v => SetTop(v),
             v => SetAuto(v),
-            v => SetOnline(v),
+            v => SetPricing(v),
             () => Application.Current.Shutdown());
         SyncMenus();
 
@@ -87,15 +93,18 @@ public partial class MainWindow : Window
         _topItem.Click += (_, _) => SetTop(_topItem.IsChecked);
         _autoItem = new MenuItem { Header = "Start with Windows", IsCheckable = true };
         _autoItem.Click += (_, _) => SetAuto(_autoItem.IsChecked);
+        _pAutoItem = new MenuItem { Header = "Pricing: Auto (ccusage.json)", IsCheckable = true };
+        _pAutoItem.Click += (_, _) => SetPricing(PricingChoice.Auto);
         _onlineItem = new MenuItem { Header = "Pricing: Online", IsCheckable = true };
-        _onlineItem.Click += (_, _) => SetOnline(true);
+        _onlineItem.Click += (_, _) => SetPricing(PricingChoice.Online);
         _offlineItem = new MenuItem { Header = "Pricing: Offline", IsCheckable = true };
-        _offlineItem.Click += (_, _) => SetOnline(false);
+        _offlineItem.Click += (_, _) => SetPricing(PricingChoice.Offline);
         var exit = new MenuItem { Header = "Exit" };
         exit.Click += (_, _) => Application.Current.Shutdown();
         m.Items.Add(refresh);
         m.Items.Add(_topItem);
         m.Items.Add(_autoItem);
+        m.Items.Add(_pAutoItem);
         m.Items.Add(_onlineItem);
         m.Items.Add(_offlineItem);
         m.Items.Add(exit);
@@ -104,19 +113,19 @@ public partial class MainWindow : Window
 
     private void SyncMenus()
     {
-        bool online = _settings.Pricing == PricingMode.Online;
         _topItem.IsChecked = _settings.AlwaysOnTop;
         _autoItem.IsChecked = _settings.StartWithWindows;
-        _onlineItem.IsChecked = online;
-        _offlineItem.IsChecked = !online;
-        _tray.Sync(_settings.AlwaysOnTop, _settings.StartWithWindows, online);
+        _pAutoItem.IsChecked = _settings.Pricing == PricingChoice.Auto;
+        _onlineItem.IsChecked = _settings.Pricing == PricingChoice.Online;
+        _offlineItem.IsChecked = _settings.Pricing == PricingChoice.Offline;
+        _tray.Sync(_settings.AlwaysOnTop, _settings.StartWithWindows, _settings.Pricing);
     }
 
     private void SetTop(bool v) { _settings.AlwaysOnTop = v; Topmost = v; _settings.Save(); SyncMenus(); }
     private void SetAuto(bool v) { _settings.StartWithWindows = v; AutoStart.Set(v); _settings.Save(); SyncMenus(); }
-    private void SetOnline(bool online)
+    private void SetPricing(PricingChoice choice)
     {
-        _settings.Pricing = online ? PricingMode.Online : PricingMode.Offline;
+        _settings.Pricing = choice;
         _settings.Save();
         SyncMenus();
         RequestRefresh();
@@ -143,7 +152,7 @@ public partial class MainWindow : Window
 
     // ---- refresh ----
 
-    private sealed record LoadResult(UsageSnapshot? Snapshot, string? Error, IReadOnlyList<string> Dirs);
+    private sealed record LoadResult(UsageSnapshot? Snapshot, string? Error, IReadOnlyList<string> Dirs, IReadOnlyList<string> CfgPaths);
 
     public void RequestRefresh()
     {
@@ -151,11 +160,16 @@ public partial class MainWindow : Window
         _loading = true;
         _vm.Status = "updating…";
         var now = _fixedNow ?? DateTimeOffset.Now;
-        var pricing = _settings.Pricing;
+        PricingMode? pricing = _settings.Pricing switch
+        {
+            PricingChoice.Online => PricingMode.Online,
+            PricingChoice.Offline => PricingMode.Offline,
+            _ => null,
+        };
         Task.Run(() =>
         {
-            try { return new LoadResult(_service.Load(now, null, pricing, SpeedOption.Auto), null, _service.SessionDirectories()); }
-            catch (Exception ex) { return new LoadResult(null, ex.Message, []); }
+            try { return new LoadResult(_service.Load(now, null, pricing, null), null, _service.SessionDirectories(), _service.ConfigWatchPaths()); }
+            catch (Exception ex) { return new LoadResult(null, ex.Message, [], []); }
         }).ContinueWith(t => Dispatcher.BeginInvoke(() =>
         {
             _loading = false;
@@ -169,6 +183,7 @@ public partial class MainWindow : Window
                     _error = null;
                     ApplySnapshot(r.Snapshot);
                     UpdateWatchers(r.Dirs);
+                    UpdateConfigWatchers(r.CfgPaths);
                 }
                 else _error = r.Error;
             }
@@ -220,6 +235,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateConfigWatchers(IReadOnlyList<string> paths)
+    {
+        var existing = paths.Where(p => Directory.Exists(Path.GetDirectoryName(p))).ToList();
+        if (existing.SequenceEqual(_cfgWatched, StringComparer.OrdinalIgnoreCase)) return;
+        foreach (var w in _cfgWatchers) w.Dispose();
+        _cfgWatchers.Clear();
+        _cfgWatched = existing;
+        foreach (var p in _cfgWatched)
+        {
+            try
+            {
+                var w = new FileSystemWatcher(Path.GetDirectoryName(p)!, Path.GetFileName(p))
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                };
+                void Kick() => Dispatcher.BeginInvoke(() => { _debounce.Stop(); _debounce.Start(); });
+                w.Created += (_, _) => Kick();
+                w.Changed += (_, _) => Kick();
+                w.Deleted += (_, _) => Kick();
+                w.Renamed += (_, _) => Kick();
+                w.EnableRaisingEvents = true;
+                _cfgWatchers.Add(w);
+            }
+            catch { }
+        }
+    }
+
     // ---- tooltip ----
 
     private void UpdateTip()
@@ -230,11 +272,15 @@ public partial class MainWindow : Window
             root.Children.Add(Table($"Today ({s.Today.From.ToString("yyyy-MM-dd", Inv)})", s.Today));
             root.Children.Add(Table($"Month to date ({s.MonthToDate.To.ToString("MMM yyyy", Inv)})", s.MonthToDate));
             var footer = $"Updated {s.ComputedAt.ToLocalTime().ToString("HH:mm:ss", Inv)} · pricing "
-                         + (_settings.Pricing == PricingMode.Online ? "online" : "offline");
+                         + (s.EffectivePricing == PricingMode.Online ? "online" : "offline")
+                         + (_settings.Pricing == PricingChoice.Auto ? " (auto)" : "");
+            footer += "\nConfig: " + (s.ConfigPath ?? "none");
             if (s.UnpricedModels.Count > 0) footer += "\nUnpriced: " + string.Join(", ", s.UnpricedModels);
             root.Children.Add(new TextBlock { Text = footer, FontSize = 10, Foreground = Brushes.Gray, Margin = new Thickness(0, 8, 0, 0) });
         }
         else root.Children.Add(new TextBlock { Text = "No data yet" });
+        if (_snapshot?.ConfigError is { } cfgErr)
+            root.Children.Add(new TextBlock { Text = "Config error: " + cfgErr, Foreground = Brushes.IndianRed, FontSize = 11, MaxWidth = 380, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         if (_error != null)
             root.Children.Add(new TextBlock
             {
@@ -296,6 +342,8 @@ public partial class MainWindow : Window
         _debounce.Stop();
         foreach (var w in _watchers) w.Dispose();
         _watchers.Clear();
+        foreach (var w in _cfgWatchers) w.Dispose();
+        _cfgWatchers.Clear();
         _tray.Dispose();
     }
 }

@@ -1,5 +1,6 @@
 using CodexUsage.Aggregate;
 using CodexUsage.Common;
+using CodexUsage.Config;
 using CodexUsage.Model;
 using CodexUsage.Paths;
 using CodexUsage.Pricing;
@@ -45,53 +46,136 @@ public sealed record UsageSection(
     double CostUsd,
     IReadOnlyList<ModelUsage> Models);
 
+/// <param name="ConfigPath">The <c>ccusage.json</c> that was applied, if any.</param>
+/// <param name="ConfigError">Warning or error text about the config (an invalid discovered file is skipped, as in ccusage; an
+/// invalid explicit file is not applied). <c>null</c> when there is nothing to say.</param>
+/// <param name="EffectivePricing">The pricing mode the Today section was computed with.</param>
 public sealed record UsageSnapshot(
     DateTimeOffset ComputedAt,
     UsageSection Today,
     UsageSection MonthToDate,
-    IReadOnlyList<string> UnpricedModels);
+    IReadOnlyList<string> UnpricedModels,
+    string? ConfigPath = null,
+    string? ConfigError = null,
+    PricingMode EffectivePricing = PricingMode.Online);
 
 public sealed class UsageService
 {
     private readonly IReadOnlyList<string>? _codexHomes;
+    private readonly ConfigSource _config;
 
     /// <param name="codexHomes"><c>null</c> = resolve from <c>CODEX_HOME</c> / <c>~/.codex</c> on every call.</param>
-    public UsageService(IReadOnlyList<string>? codexHomes = null) => _codexHomes = codexHomes;
+    /// <param name="config"><c>null</c> = <see cref="ConfigSource.None"/>.</param>
+    public UsageService(IReadOnlyList<string>? codexHomes = null, ConfigSource? config = null)
+    {
+        _codexHomes = codexHomes;
+        _config = config ?? ConfigSource.None;
+    }
 
     /// <summary>
     /// Computes today's and month-to-date usage. Blocking and CPU/IO bound: call it off the UI thread.
-    /// Numbers match <c>ccusage codex daily</c> / <c>monthly</c> for the same inputs.
+    /// Numbers match <c>ccusage codex daily</c> / <c>monthly</c> for the same inputs (Today resolves the options with the
+    /// <c>daily</c> config layers, MonthToDate with the <c>monthly</c> ones; <c>since</c> / <c>until</c> / <c>last</c> /
+    /// <c>noCost</c> and the other display-only options of the config are ignored).
     /// Cost of a full load: every rollout file under the Codex homes is read once (plus a second read of fork
     /// files and their parents for replay planning), parsed and deduped; it scales with total session history,
-    /// not with the month. The files are read once for both sections.
+    /// not with the month. The files are read once for both sections (twice when the two layers price differently).
     /// </summary>
-    public UsageSnapshot Load(DateTimeOffset now, TimeZoneInfo? timeZone, PricingMode pricing, SpeedOption speed)
+    /// <param name="timeZone"><c>null</c> = config <c>timezone</c>, then <c>TZ</c> / system local.</param>
+    /// <param name="pricing"><c>null</c> = config <c>offline</c>, then online.</param>
+    /// <param name="speed"><c>null</c> = config <c>codex.speed</c>, then auto.</param>
+    public UsageSnapshot Load(DateTimeOffset now, TimeZoneInfo? timeZone, PricingMode? pricing, SpeedOption? speed)
     {
-        var tz = timeZone ?? DateUtils.ResolveTz(null);
-        var todayIso = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), tz);
+        var messages = new List<string>();
+        var loaded = ConfigLoading.Load(_config, ConfigEnvironment.Current());
+        messages.AddRange(loaded.Warnings);
+
+        var dailyOptions = Resolve(loaded, ReportKind.Daily, timeZone, pricing, speed, messages);
+        var monthlyOptions = Resolve(loaded, ReportKind.Monthly, timeZone, pricing, speed, messages);
+
+        var todayIso = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), dailyOptions.Zone);
         var today = todayIso.ToDateOnly();
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
-        var monthStartIso = new IsoDate(todayIso.Year, todayIso.Month, 1);
+        var monthTodayIso = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), monthlyOptions.Zone);
+        var monthToday = monthTodayIso.ToDateOnly();
+        var monthStart = new DateOnly(monthToday.Year, monthToday.Month, 1);
+        var monthStartIso = new IsoDate(monthTodayIso.Year, monthTodayIso.Month, 1);
 
         var sources = CodexHomes.CodexUsageSourcesFromHomes(ResolveHomes());
-        PricingMap map = pricing == PricingMode.Offline ? PricingMap.LoadEmbedded() : PricingMap.Load(pricing);
-        var policy = CodexSpeed.ResolveCodexSpeed(speed);
+        PricingMap? dailyMap = CodexConfig.LoadPricing(dailyOptions.Shared);
+        PricingMap? monthlyMap = dailyOptions.SamePricing(monthlyOptions)
+            ? dailyMap
+            : CodexConfig.LoadPricing(monthlyOptions.Shared);
+        var dailyPolicy = CodexSpeed.ResolveCodexSpeed(dailyOptions.Speed);
+        var monthlyPolicy = CodexSpeed.ResolveCodexSpeed(monthlyOptions.Speed);
 
         // One pass over the files and the dedupe, then two groupings of the settled events.
-        var settled = Aggregator.LoadSettled(sources, map);
-        var daily = Aggregator.Fold(settled, new ReportWindow(todayIso, todayIso, tz), ReportKind.Daily);
-        var monthly = Aggregator.Fold(settled, new ReportWindow(monthStartIso, todayIso, tz), ReportKind.Monthly);
+        var dailySettled = Aggregator.LoadSettled(sources, dailyMap);
+        var monthlySettled = ReferenceEquals(dailyMap, monthlyMap) ? dailySettled : Aggregator.LoadSettled(sources, monthlyMap);
+        var daily = Aggregator.Fold(dailySettled, new ReportWindow(todayIso, todayIso, dailyOptions.Zone), ReportKind.Daily);
+        var monthly = Aggregator.Fold(
+            monthlySettled, new ReportWindow(monthStartIso, monthTodayIso, monthlyOptions.Zone), ReportKind.Monthly);
 
-        var todaySection = Section(today, today, daily, todayIso.ToString(), map, policy);
+        var todaySection = Section(today, today, daily, todayIso.ToString(), dailyMap, dailyPolicy);
         var monthSection = Section(
-            monthStart, today, monthly, DateUtils.Pad(todayIso.Year, 4) + "-" + DateUtils.Pad(todayIso.Month, 2), map, policy);
-        var unpriced = CodexCost.CodexMissingPricingModels(monthly, map);
-        return new UsageSnapshot(now, todaySection, monthSection, unpriced);
+            monthStart, monthToday, monthly,
+            DateUtils.Pad(monthTodayIso.Year, 4) + "-" + DateUtils.Pad(monthTodayIso.Month, 2), monthlyMap, monthlyPolicy);
+        var unpriced = CodexCost.CodexMissingPricingModels(monthly, monthlyMap);
+        return new UsageSnapshot(
+            now,
+            todaySection,
+            monthSection,
+            unpriced,
+            loaded.File?.Path,
+            messages.Count == 0 ? null : string.Join("\n", messages.Distinct(StringComparer.Ordinal)),
+            dailyOptions.Shared.Offline ? PricingMode.Offline : PricingMode.Online);
+    }
+
+    private sealed record LayerOptions(SharedArgs Shared, SpeedOption Speed, TimeZoneInfo Zone)
+    {
+        // Two layers price identically when they would load the same pricing map.
+        public bool SamePricing(LayerOptions other) =>
+            (Shared.Mode == CostMode.Display) == (other.Shared.Mode == CostMode.Display)
+            && Shared.Offline == other.Shared.Offline
+            && Shared.PricingOverrides.Count == other.Shared.PricingOverrides.Count
+            && Shared.PricingOverrides.SequenceEqual(other.Shared.PricingOverrides);
+    }
+
+    // Resolves the options of one `codex <report>` command layer. Config problems never throw: they are reported in
+    // `messages` and the offending setting falls back to its default.
+    private static LayerOptions Resolve(
+        ConfigLoadResult loaded, ReportKind kind, TimeZoneInfo? timeZone, PricingMode? pricing, SpeedOption? speed,
+        List<string> messages)
+    {
+        var context = CodexConfig.Context(loaded, kind);
+        if (context.ConfigError() is { } error)
+        {
+            messages.Add(error);
+        }
+        var (shared, resolvedSpeed) = CodexConfig.ResolveOptions(context, false, new CodexCliOverrides(Pricing: pricing, Speed: speed));
+        TimeZoneInfo zone;
+        if (timeZone is not null)
+        {
+            zone = timeZone;
+        }
+        else
+        {
+            try
+            {
+                zone = CodexConfig.ResolveTimezone(context, null, false);
+            }
+            catch (ConfigException exception)
+            {
+                messages.Add(exception.Message);
+                zone = DateUtils.ResolveTz(null);
+            }
+        }
+        messages.AddRange(context.Warnings.Skip(loaded.Warnings.Count));
+        return new LayerOptions(shared, resolvedSpeed, zone);
     }
 
     private static UsageSection Section(
         DateOnly from, DateOnly to, SortedDictionary<string, CodexGroup> groups, string label,
-        PricingMap map, CodexSpeedPolicy policy)
+        PricingMap? map, CodexSpeedPolicy policy)
     {
         if (!groups.TryGetValue(label, out var group))
         {
@@ -121,4 +205,10 @@ public sealed class UsageService
     /// <summary>The session directories that exist right now (for <c>FileSystemWatcher</c>).</summary>
     public IReadOnlyList<string> SessionDirectories() =>
         CodexHomes.CodexUsageSourcesFromHomes(ResolveHomes()).Select(s => s.Dir).Where(Directory.Exists).ToList();
+
+    /// <summary>
+    /// The candidate <c>ccusage.json</c> paths of the configured <see cref="ConfigSource"/>, existing or not, in discovery
+    /// order (for a <c>FileSystemWatcher</c>). Empty for <see cref="ConfigSource.None"/>.
+    /// </summary>
+    public IReadOnlyList<string> ConfigWatchPaths() => ConfigLoading.WatchPaths(_config, ConfigEnvironment.Current());
 }

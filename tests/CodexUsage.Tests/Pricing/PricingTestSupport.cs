@@ -151,4 +151,12 @@ internal static class PricingTestSupport
 
     internal static double RequestCostFor(PricingMap map, string model, ulong input, bool fast = false, long? timestamp = null) =>
         PriceEntry(map, model, [(model, MatchKind.Fuzzy)], timestamp, input, fast: fast);
+
+    // with_user_overrides([(key, patch), ...])
+    internal static PricingMap WithOverrides(this PricingMap map, params (string Key, PricingOverride Value)[] items) =>
+        map.WithUserOverrides(items.Select(item => new KeyValuePair<string, PricingOverride>(item.Key, item.Value)));
+
+    // PricingMap::load_with_overrides(true, false, [...]): the offline map plus overrides
+    internal static PricingMap OfflineWithOverrides(params (string Key, PricingOverride Value)[] items) =>
+        PricingMap.Load(CodexUsage.PricingMode.Offline).WithOverrides(items);
 }

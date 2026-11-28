@@ -1,7 +1,6 @@
 namespace CodexUsage.Pricing;
 
-// Port of resolve.rs (non-trace parts). The user-override branches of the Rust (Label pass, override shadows,
-// resolve_override) only run when the override set is non-empty; it is always empty here, so they are omitted.
+// Port of resolve.rs (non-trace parts), including the user-override branches.
 // The NameCache / RequestCache are replaced by a request-level memo (PricingMap._requests): results are identical.
 internal sealed partial class PricingMap
 {
@@ -96,12 +95,34 @@ internal sealed partial class PricingMap
         return AvailableModelsDev();
     }
 
-    // Port of resolve.rs: PricingMap::authoritative (override branch omitted: the override set is empty)
-    private RowMatch? Authoritative(Name model, Lookup lookup, bool hosted, bool fold, RowSelection selection)
+    // Port of resolve.rs: PricingMap::authoritative
+    private RowMatch? Authoritative(Name model, Lookup lookup, bool hosted, bool fold, RowSelection selection, Func<PricingRows?> modelsDev)
     {
         RowMatch? Project(RowMatch found) =>
             lookup.Includes(found.Row) && selection.Includes(found.Row, lookup) ? found : null;
-        return Rows.Authoritative(model, hosted, fold, Project);
+        if (Overrides.IsEmpty)
+        {
+            return Rows.Authoritative(model, hosted, fold, Project);
+        }
+        RowMatch? overridden = Overrides.IdentityId(model) is { } id && ResolveOverride(id, modelsDev, false) is { } resolved
+            ? Project(resolved) : null;
+        if (overridden != null)
+        {
+            return overridden;
+        }
+        return Rows.Authoritative(model, hosted, fold, found =>
+        {
+            if (Overrides.Shadow(found) is { } shadow)
+            {
+                RowMatch? shadowed = ResolveOverride(shadow, modelsDev, false);
+                if (shadowed == null)
+                {
+                    return null;
+                }
+                found = shadowed.Value;
+            }
+            return Project(found);
+        });
     }
 
     // Port of resolve.rs: PricingMap::resolve_row_with
@@ -199,7 +220,7 @@ internal sealed partial class PricingMap
     {
         if (hit.Overridden)
         {
-            return null;
+            return Overrides.Resolved(hit.Id);
         }
         if (hit.IsModelsDev)
         {
@@ -238,6 +259,38 @@ internal sealed partial class PricingMap
         Func<PricingRows?> modelsDev = () => SelectModelsDev(live);
         CachedHit? Matching(string name, Pass pass) => SearchPass(name, lookup, pass, modelsDev);
 
+        if (!Overrides.IsEmpty)
+        {
+            RequestHit? foldedHit = null;
+            var labels = new List<(int? Candidate, string Model)>();
+            if (reported != null)
+            {
+                labels.Add((null, reported));
+            }
+            for (int index = 0; index < candidates.Count; index++)
+            {
+                if (candidates[index].Kind != MatchKind.Fallback)
+                {
+                    labels.Add((index, candidates[index].Model));
+                }
+            }
+            foreach ((int? candidate, string model) in labels)
+            {
+                if (Matching(model, Pass.Label) is { } row)
+                {
+                    var hit = new RequestHit(candidate, row);
+                    if (!row.CaseFallback)
+                    {
+                        return hit;
+                    }
+                    foldedHit ??= hit;
+                }
+            }
+            if (foldedHit != null)
+            {
+                return foldedHit;
+            }
+        }
         if (reported != null && ConfiguredAlias(reported) is { } alias && IdentityHit(alias, lookup, false, modelsDev) is { } aliased)
         {
             return new RequestHit(null, aliased.ThroughAlias(true));
@@ -356,13 +409,13 @@ internal sealed partial class PricingMap
     }
 
     // Port of resolve.rs: PricingMap::models_dev_names (lazy, as the Rust iterator is)
-    private IEnumerable<Name> ModelsDevNames(Name name, Lookup lookup, bool fold)
+    private IEnumerable<Name> ModelsDevNames(Name name, Lookup lookup, bool fold, Func<PricingRows?> modelsDev)
     {
         yield return name;
         foreach (Name suffix in name.Suffixes())
         {
             // NOTE(2026-11-20, #2238): an authoritative row for an id behind the path outranks the models.dev row for it.
-            if (Authoritative(suffix, lookup, false, fold, RowSelection.Any) != null)
+            if (Authoritative(suffix, lookup, false, fold, RowSelection.Any, modelsDev) != null)
             {
                 yield break;
             }
@@ -420,7 +473,7 @@ internal sealed partial class PricingMap
     // Port of resolve.rs: PricingMap::identity_hit
     private CachedHit? IdentityHit(string model, Lookup lookup, bool fold, Func<PricingRows?> modelsDev)
     {
-        RowMatch? found = OwnNames(model, name => Authoritative(name, lookup, true, fold, RowSelection.Any));
+        RowMatch? found = OwnNames(model, name => Authoritative(name, lookup, true, fold, RowSelection.Any, modelsDev));
         if (found is { } match)
         {
             return CachedHit.New(match, HitKind.AuthoritativeIdentity);
@@ -441,7 +494,7 @@ internal sealed partial class PricingMap
         {
             case Pass.S2:
             {
-                var found = NamesMarked(model, name => Authoritative(name, lookup, true, fold, RowSelection.Any));
+                var found = NamesMarked(model, name => Authoritative(name, lookup, true, fold, RowSelection.Any, modelsDev));
                 return found is { } value
                     ? CachedHit.New(value.Value, HitKind.AuthoritativeIdentity).ThroughAlias(value.Aliased)
                     : null;
@@ -459,7 +512,7 @@ internal sealed partial class PricingMap
                 {
                     foreach (Name suffix in name.Suffixes())
                     {
-                        if (Authoritative(suffix, lookup, false, fold, selection) is { } match)
+                        if (Authoritative(suffix, lookup, false, fold, selection, modelsDev) is { } match)
                         {
                             return match;
                         }
@@ -481,7 +534,7 @@ internal sealed partial class PricingMap
                 }
                 var secondary = NamesMarked(model, name =>
                 {
-                    foreach (Name candidate in ModelsDevNames(name, lookup, fold))
+                    foreach (Name candidate in ModelsDevNames(name, lookup, fold, modelsDev))
                     {
                         if (rows.Exact(candidate, lookup, fold) is { } match)
                         {
@@ -505,8 +558,18 @@ internal sealed partial class PricingMap
         switch (pass)
         {
             case Pass.Label:
-                // The override label pass finds nothing while the override set is empty.
-                return null;
+            {
+                if (Overrides.LabelId(model) is not { } label || ResolveOverride(label.Id, modelsDev, false) is not { } found)
+                {
+                    return null;
+                }
+                if (!lookup.Includes(found.Row))
+                {
+                    return null;
+                }
+                CachedHit hit = CachedHit.New(found, HitKind.ReportedOverride);
+                return label.Folded ? hit.ThroughCaseFallback() : hit;
+            }
             case Pass.S2:
             case Pass.S34:
             case Pass.S3f:
@@ -518,7 +581,7 @@ internal sealed partial class PricingMap
                 {
                     // Candidate::names: own names, then the configured alias and its spellings
                     var claimed = NamesMarked(model, name =>
-                        ModelsDevNames(name, lookup, false).Any(candidate =>
+                        ModelsDevNames(name, lookup, false, modelsDev).Any(candidate =>
                             secondary.ContainsExactOnlyIdentity(candidate.Raw, candidate.Identity))
                             ? (bool?)true : null);
                     if (claimed.HasValue)
@@ -526,7 +589,7 @@ internal sealed partial class PricingMap
                         return null;
                     }
                 }
-                var found = NamesMarked(model, name => SearchFuzzy(name, lookup, secondary));
+                var found = NamesMarked(model, name => SearchFuzzy(name, lookup, secondary, modelsDev));
                 return found is { } hit ? hit.Value.ThroughAlias(hit.Aliased) : null;
             }
             default:
@@ -556,11 +619,11 @@ internal sealed partial class PricingMap
                 {
                     return null;
                 }
-                listed = HostListingRow(id, host.Index, host.Listing, lookup, fold);
+                listed = HostListingRow(id, host.Index, host.Listing, lookup, fold, modelsDev);
             }
             else
             {
-                listed = Authoritative(name, lookup, false, fold, RowSelection.Hosted);
+                listed = Authoritative(name, lookup, false, fold, RowSelection.Hosted, modelsDev);
             }
         }
         else
@@ -569,41 +632,80 @@ internal sealed partial class PricingMap
             {
                 return null;
             }
-            listed = HostListingRow(name, host.Index, host.Listing, lookup, fold);
+            listed = HostListingRow(name, host.Index, host.Listing, lookup, fold, modelsDev);
         }
         return listed is { } found ? CachedHit.New(found, HitKind.AuthoritativeIdentity) : null;
     }
 
     // NOTE(2026-11-21, #2229): A host's default-region listing is its bare row, then its prefixed rows.
     // Port of resolve.rs: PricingMap::host_listing_row
-    private RowMatch? HostListingRow(Name id, byte host, HostListing listing, Lookup lookup, bool fold)
+    private RowMatch? HostListingRow(Name id, byte host, HostListing listing, Lookup lookup, bool fold, Func<PricingRows?> modelsDev)
     {
-        if (Rows.HostRow(id, host, lookup, fold) is { } hostRow)
+        RowMatch? hostRow = Rows.HostRow(id, host, lookup, fold) is { } direct
+            ? (Overrides.Shadow(direct) is { } shadow ? ResolveOverride(shadow, modelsDev, false) : direct)
+            : null;
+        if (hostRow != null)
         {
             return hostRow;
         }
         foreach (string prefix in listing.Prefixes)
         {
-            if (Authoritative(Name.From(prefix + "/" + id.Raw), lookup, false, fold, RowSelection.Hosted) is { } found)
+            if (Authoritative(Name.From(prefix + "/" + id.Raw), lookup, false, fold, RowSelection.Hosted, modelsDev) is { } found)
             {
                 return found;
             }
         }
         Name? defaultRegion = id.Suffixes().Cast<Name?>().FirstOrDefault();
-        return defaultRegion is { } region ? HostListingRow(region, host, listing, lookup, fold) : null;
+        return defaultRegion is { } region ? HostListingRow(region, host, listing, lookup, fold, modelsDev) : null;
     }
 
     // Port of resolve.rs: PricingMap::search_fuzzy
-    private CachedHit? SearchFuzzy(Name name, Lookup lookup, PricingRows? secondary)
+    private CachedHit? SearchFuzzy(Name name, Lookup lookup, PricingRows? secondary, Func<PricingRows?> modelsDev)
     {
         string normalized = name.Identity;
         bool Matches(string key) => PricingKeys.PricingKeyMatches(key, name.Raw, normalized);
         var primaryPool = new List<(string Key, RowMatch Found)>();
-        foreach ((int id, string key) in Rows.Keys())
+        if (Overrides.IsEmpty)
         {
-            if (Matches(key) && Rows.At(id) is { } found)
+            foreach ((int id, string key) in Rows.Keys())
             {
+                if (Matches(key) && Rows.At(id) is { } found)
+                {
+                    primaryPool.Add((key, found));
+                }
+            }
+        }
+        else
+        {
+            HashSet<int> shadowed = OverrideShadows();
+            foreach ((int id, string key) in Rows.Keys())
+            {
+                if (!Matches(key) || Rows.At(id) is not { } raw)
+                {
+                    continue;
+                }
+                RowMatch found = raw;
+                if (Overrides.ShadowIdentity(PricingKeys.NormalizedPricingKey(key), () => raw.Row.VendorIdOrNull()?.Length) is { } shadow)
+                {
+                    if (ResolveOverride(shadow, modelsDev, true) is not { } resolvedShadow)
+                    {
+                        continue;
+                    }
+                    found = resolvedShadow;
+                }
                 primaryPool.Add((key, found));
+            }
+            for (int id = 0; id < Overrides.Rows.Count; id++)
+            {
+                string key = Overrides.Rows[id].Key;
+                if (shadowed.Contains(id) || !Matches(key))
+                {
+                    continue;
+                }
+                if (ResolveOverride(id, modelsDev, true) is { } resolvedOverride)
+                {
+                    primaryPool.Add((key, resolvedOverride));
+                }
             }
         }
         if (Fuzzy(primaryPool, name.Raw, normalized, lookup) is { } primary)

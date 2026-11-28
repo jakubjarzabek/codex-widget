@@ -322,26 +322,12 @@ public class LongContextTests
         }
     }
 
-    [Fact(Skip = OverrideSkip + ":620 an_override_tier_uses_its_catalogue_vendors_billing_mode_and_threshold)")]
-    public void AnOverrideTierUsesItsCatalogueVendorsBillingModeAndThreshold() { }
 
-    [Fact(Skip = OverrideSkip + ":674 override_tier_metadata_follows_normalized_model_ids_and_uses_the_default_cutoff)")]
-    public void OverrideTierMetadataFollowsNormalizedModelIdsAndUsesTheDefaultCutoff() { }
 
-    [Fact(Skip = OverrideSkip + ":711 fast_opus_uses_whole_request_override_rates_after_the_1m_window_left_beta)")]
-    public void FastOpusUsesWholeRequestOverrideRatesAfterThe1mWindowLeftBeta() { }
 
-    [Fact(Skip = OverrideSkip + ":792 a_base_only_override_bills_no_scheduled_tier_on_either_side_of_its_date)")]
-    public void ABaseOnlyOverrideBillsNoScheduledTierOnEitherSideOfItsDate() { }
 
-    [Fact(Skip = OverrideSkip + ":854 a_multiplier_only_override_keeps_the_claude_4_6_premium_tier)")]
-    public void AMultiplierOnlyOverrideKeepsTheClaude46PremiumTier() { }
 
-    [Fact(Skip = OverrideSkip + ":877 a_long_rate_only_override_keeps_the_scheduled_one_hour_write_rate)")]
-    public void ALongRateOnlyOverrideKeepsTheScheduledOneHourWriteRate() { }
 
-    [Fact(Skip = OverrideSkip + ":900 fast_mode_keeps_an_overrides_explicit_long_rates_before_ga)")]
-    public void FastModeKeepsAnOverridesExplicitLongRatesBeforeGa() { }
 
     [Fact]
     public void AnthropicBilledClaude46UsageKeepsThePremiumBeforeGa()

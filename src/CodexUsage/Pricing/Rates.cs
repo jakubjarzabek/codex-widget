@@ -134,7 +134,7 @@ internal sealed class Successor
 }
 
 // Port of ccusage-cli types.rs: PricingOverride
-internal sealed class PricingOverride
+internal sealed record PricingOverride
 {
     public double? InputCostPerToken { get; init; }
     public double? OutputCostPerToken { get; init; }

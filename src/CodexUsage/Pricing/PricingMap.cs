@@ -92,7 +92,7 @@ internal sealed partial class PricingMap
         return Rows;
     }
 
-    // Port of pricing.rs: PricingMap::with_user_overrides (the override set is always empty)
+    // Port of pricing.rs: PricingMap::with_user_overrides (empty override set)
     internal PricingMap WithUserOverrides() => new()
     {
         Rows = Rows,
@@ -106,6 +106,7 @@ internal sealed partial class PricingMap
     internal void ClearFindCache()
     {
         _requests.Clear();
+        ResetOverrideShadows();
     }
 
     // Port of pricing.rs: PricingMap::complete_layers

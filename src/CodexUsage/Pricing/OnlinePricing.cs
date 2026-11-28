@@ -383,6 +383,8 @@ internal sealed partial class PricingMap
     internal static readonly TimeSpan OnlineRetryInterval = TimeSpan.FromMinutes(15);
     internal static Func<DateTime> UtcNow = () => DateTime.UtcNow;
 
+    private static readonly Lazy<PricingMap> OfflineShared = new(LoadEmbeddedCore, LazyThreadSafetyMode.ExecutionAndPublication);
+
     private static readonly object OnlineGate = new();
     private static PricingMap? _online;
     private static bool _onlineRefreshed;
@@ -404,7 +406,8 @@ internal sealed partial class PricingMap
     {
         if (mode == CodexUsage.PricingMode.Offline)
         {
-            return LoadEmbeddedCore();
+            // One shared instance, so derived maps (WithUserOverrides) and the resolver memo survive across refreshes.
+            return OfflineShared.Value;
         }
         lock (OnlineGate)
         {
