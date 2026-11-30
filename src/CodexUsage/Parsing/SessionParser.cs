@@ -59,9 +59,20 @@ internal static class SessionParser
         string path,
         CodexForkReplay? forkReplay,
         Dictionary<string, long?>? compactionHistory,
-        Action<CodexTokenUsageEvent> visit)
+        Action<CodexTokenUsageEvent> visit) =>
+        VisitCodexSessionFileWithCompactionHistory(sessionsDir, path, forkReplay, compactionHistory, visit, out _);
+
+    // `complete`: the file was read to the end without an interruption (the result is safe to cache).
+    internal static void VisitCodexSessionFileWithCompactionHistory(
+        string sessionsDir,
+        string path,
+        CodexForkReplay? forkReplay,
+        Dictionary<string, long?>? compactionHistory,
+        Action<CodexTokenUsageEvent> visit,
+        out bool complete)
     {
-        VisitCodexSessionFileInner(sessionsDir, path, forkReplay, compactionHistory, visit, null, false);
+        var result = VisitCodexSessionFileInner(sessionsDir, path, forkReplay, compactionHistory, visit, null, false);
+        complete = IsComplete(result);
     }
 
     // Port of parser.rs: visit_codex_session_file_with_diagnostics (cfg(test) only; no diagnostics argument here)
@@ -78,11 +89,19 @@ internal static class SessionParser
     public static CodexSessionMetadata? VisitCodexSessionFileUnlessFork(
         string sessionsDir,
         string path,
-        Action<CodexTokenUsageEvent> visit)
+        Action<CodexTokenUsageEvent> visit) =>
+        VisitCodexSessionFileUnlessFork(sessionsDir, path, visit, out _);
+
+    internal static CodexSessionMetadata? VisitCodexSessionFileUnlessFork(
+        string sessionsDir,
+        string path,
+        Action<CodexTokenUsageEvent> visit,
+        out bool complete)
     {
         var slot = new MetadataSlot();
-        bool opened = VisitCodexSessionFileInner(sessionsDir, path, null, null, visit, slot, true);
-        return opened ? slot.Value : null;
+        var result = VisitCodexSessionFileInner(sessionsDir, path, null, null, visit, slot, true);
+        complete = IsComplete(result);
+        return result.Status != ReadStatus.Err ? slot.Value : null;
     }
 
     // Port of parser.rs: visit_codex_session_file_with_metadata
@@ -90,12 +109,24 @@ internal static class SessionParser
         string sessionsDir,
         string path,
         CodexForkReplay? forkReplay,
-        Action<CodexTokenUsageEvent> visit)
+        Action<CodexTokenUsageEvent> visit) =>
+        VisitCodexSessionFileWithMetadata(sessionsDir, path, forkReplay, visit, out _);
+
+    internal static CodexSessionMetadata? VisitCodexSessionFileWithMetadata(
+        string sessionsDir,
+        string path,
+        CodexForkReplay? forkReplay,
+        Action<CodexTokenUsageEvent> visit,
+        out bool complete)
     {
         var slot = new MetadataSlot();
-        bool opened = VisitCodexSessionFileInner(sessionsDir, path, forkReplay, null, visit, slot, false);
-        return opened ? slot.Value : null;
+        var result = VisitCodexSessionFileInner(sessionsDir, path, forkReplay, null, visit, slot, false);
+        complete = IsComplete(result);
+        return result.Status != ReadStatus.Err ? slot.Value : null;
     }
+
+    private static bool IsComplete(ReadResult<bool> result) =>
+        result.Status != ReadStatus.Err && result.Interruption is null;
 
     // Stands in for the `Some((&mut CodexSessionMetadata, bool))` first_line argument
     private sealed class MetadataSlot
@@ -105,7 +136,7 @@ internal static class SessionParser
 
     // Port of parser.rs: visit_codex_session_file_inner
     // `firstLine` = Some((metadata, stop)) when `slot` is non-null (stop == `stopAtFork`).
-    private static bool VisitCodexSessionFileInner(
+    private static ReadResult<bool> VisitCodexSessionFileInner(
         string sessionsDir,
         string path,
         CodexForkReplay? forkReplay,
@@ -188,9 +219,8 @@ internal static class SessionParser
         switch (result.Status)
         {
             case ReadStatus.Err:
-                return false;
             case ReadStatus.Broke:
-                return true;
+                return result;
         }
 
         if (replay.Finish(visit) is { IsMissingParent: true } finished)
@@ -211,7 +241,7 @@ internal static class SessionParser
                 }
             }
         }
-        return true;
+        return result;
     }
 
     // Port of parser.rs: ownership_marker

@@ -1,4 +1,5 @@
 using CodexUsage.Aggregate;
+using CodexUsage.Cache;
 using System.Globalization;
 using CodexUsage.Common;
 using CodexUsage.Config;
@@ -64,6 +65,10 @@ public sealed class UsageService
 {
     private readonly IReadOnlyList<string>? _codexHomes;
     private readonly ConfigSource _config;
+    private readonly RolloutCache _rollouts = new();
+    private readonly object _loadLock = new();
+
+    internal RolloutCache Rollouts => _rollouts;
 
     /// <param name="codexHomes"><c>null</c> = resolve from <c>CODEX_HOME</c> / <c>~/.codex</c> on every call.</param>
     /// <param name="config"><c>null</c> = <see cref="ConfigSource.None"/>.</param>
@@ -78,9 +83,11 @@ public sealed class UsageService
     /// Numbers match <c>ccusage codex daily</c> / <c>monthly</c> for the same inputs (Today resolves the options with the
     /// <c>daily</c> config layers, MonthToDate with the <c>monthly</c> ones; <c>since</c> / <c>until</c> / <c>last</c> /
     /// <c>noCost</c> and the other display-only options of the config are ignored).
-    /// Cost of a full load: every rollout file under the Codex homes is read once (plus a second read of fork
-    /// files and their parents for replay planning), parsed and deduped; it scales with total session history,
-    /// not with the month. The files are read once for both sections (twice when the two layers price differently).
+    /// Cost of a full load: the first load on an instance reads every rollout file under the Codex homes (plus a
+    /// second read of fork files and their parents for replay planning), parses and dedupes them; it scales with
+    /// total session history, not with the month. Later loads on the same instance read only the files whose size or
+    /// last-write time changed (and forks whose inherited parent usage changed); the rest comes from an in-memory
+    /// cache. Both sections share one read of the files, also when the two layers price differently.
     /// </summary>
     /// <param name="timeZone"><c>null</c> = config <c>timezone</c>, then <c>TZ</c> / system local.</param>
     /// <param name="pricing"><c>null</c> = config <c>offline</c>, then online.</param>
@@ -107,8 +114,14 @@ public sealed class UsageService
         var monthlyPolicy = CodexSpeed.ResolveCodexSpeed(monthlyOptions.Speed);
 
         // One pass over the files and the dedupe, then two groupings of the settled events.
-        var dailySettled = Aggregator.LoadSettled(sources, dailyMap);
-        var monthlySettled = ReferenceEquals(dailyMap, monthlyMap) ? dailySettled : Aggregator.LoadSettled(sources, monthlyMap);
+        List<(CodexUsageKey Key, CodexModel Model, CodexAttribution Attribution)> dailySettled, monthlySettled;
+        lock (_loadLock)
+        {
+            dailySettled = Aggregator.LoadSettled(sources, dailyMap, _rollouts);
+            monthlySettled = ReferenceEquals(dailyMap, monthlyMap)
+                ? dailySettled
+                : Aggregator.LoadSettled(sources, monthlyMap, _rollouts);
+        }
         var daily = Aggregator.Fold(dailySettled, new ReportWindow(today, today, dailyOptions.Zone), ReportKind.Daily);
         var monthly = Aggregator.Fold(
             monthlySettled, new ReportWindow(monthStart, monthToday, monthlyOptions.Zone), ReportKind.Monthly);

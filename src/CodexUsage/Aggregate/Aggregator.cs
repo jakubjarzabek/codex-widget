@@ -1,4 +1,5 @@
 using System.Globalization;
+using CodexUsage.Cache;
 using CodexUsage.Common;
 using CodexUsage.Model;
 using CodexUsage.Parsing;
@@ -37,16 +38,18 @@ internal static class Aggregator
 
     // Port of aggregate.rs: aggregate_discovered (everything before `seen.fold`).
     public static List<(CodexUsageKey Key, CodexModel Model, CodexAttribution Attribution)> LoadSettled(
-        IReadOnlyList<CodexUsageSource> sources, PricingMap? pricing)
+        IReadOnlyList<CodexUsageSource> sources, PricingMap? pricing, RolloutCache? cache = null)
     {
         var seen = new CodexDedupe(pricing);
         var groups = CodexHomes.CollectDedupedCodexUsageFiles(sources);
         var files = groups.SelectMany(g => g.Files).OrderBy(f => f.Index).ToList();
 
+        cache?.Retain(files);
+
         var loaded = new List<(CodexUsageFile File, CodexSessionMetadata? Metadata)>();
         foreach (var file in files)
         {
-            var metadata = FoldRollout(seen, null, sources[file.Group], file.Path, file.Index);
+            var metadata = FoldRollout(seen, null, sources[file.Group], file.Path, file.Index, cache);
             loaded.Add((file, metadata));
         }
         bool hasForks = loaded.Any(l => l.Metadata is { } m && m.IsFork());
@@ -66,11 +69,11 @@ internal static class Aggregator
                     replayFiles.Add(new CodexReplayFile(file.Path, dir, metadata));
                 }
             }
-            var replay = CodexReplayPlan.Create(replayFiles);
+            var replay = CodexReplayPlan.Create(replayFiles, null, cache);
             seen.RecordLineageEdges(replay.LineageEdges());
             foreach (var file in forks)
             {
-                FoldRollout(seen, replay, sources[file.Group], file.Path, file.Index);
+                FoldRollout(seen, replay, sources[file.Group], file.Path, file.Index, cache);
             }
         }
         return seen.Settle();
@@ -78,7 +81,8 @@ internal static class Aggregator
 
     // Port of aggregate.rs: fold_rollout
     internal static CodexSessionMetadata? FoldRollout(
-        CodexDedupe seen, CodexReplayPlan? replay, CodexUsageSource source, string path, int index)
+        CodexDedupe seen, CodexReplayPlan? replay, CodexUsageSource source, string path, int index,
+        RolloutCache? cache = null)
     {
         var provenance = new CodexEventProvenance(index, source.ConfiguredTier);
         void Visit(CodexTokenUsageEvent @event)
@@ -89,9 +93,24 @@ internal static class Aggregator
             }
             seen.Record(@event, provenance);
         }
-        var metadata = replay is not null
-            ? SessionParser.VisitCodexSessionFileWithMetadata(source.Dir, path, replay.ForkReplay(path), Visit)
-            : SessionParser.VisitCodexSessionFileUnlessFork(source.Dir, path, Visit);
+        CodexSessionMetadata? metadata;
+        if (cache is not null)
+        {
+            var cached = replay is not null
+                ? cache.ReadFork(source.Dir, path, replay.ForkReplay(path))
+                : cache.ReadUnlessFork(source.Dir, path);
+            foreach (var @event in cached.Events)
+            {
+                Visit(@event);
+            }
+            metadata = cached.Metadata;
+        }
+        else
+        {
+            metadata = replay is not null
+                ? SessionParser.VisitCodexSessionFileWithMetadata(source.Dir, path, replay.ForkReplay(path), Visit)
+                : SessionParser.VisitCodexSessionFileUnlessFork(source.Dir, path, Visit);
+        }
         if (metadata is not null)
         {
             seen.RecordLineage(provenance, metadata);

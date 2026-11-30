@@ -1,3 +1,4 @@
+using CodexUsage.Cache;
 using CodexUsage.Model;
 using CodexUsage.Parsing;
 
@@ -101,7 +102,8 @@ internal sealed class CodexReplayPlan
     // Port of replay.rs: CodexReplayPlan::new
     public static CodexReplayPlan Create(
         List<CodexReplayFile> files,
-        (HashSet<string> Children, HashSet<string> Failed)? selection = null)
+        (HashSet<string> Children, HashSet<string> Failed)? selection = null,
+        RolloutCache? cache = null)
     {
         var filesBySessionId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var file in files)
@@ -156,7 +158,7 @@ internal sealed class CodexReplayPlan
         var usageByParent = new Dictionary<string, ParentUsage>(StringComparer.Ordinal);
         foreach (var (path, sessionsDir) in parents)
         {
-            usageByParent[path] = ReadUsageEvents(sessionsDir, path);
+            usageByParent[path] = cache is not null ? cache.ReadParent(sessionsDir, path) : ReadUsageEvents(sessionsDir, path, out _);
         }
         var edges = new List<(string, string)>();
         foreach (var file in files)
@@ -300,7 +302,7 @@ internal sealed class CodexReplayPlan
     }
 
     // Port of replay.rs: read_usage_events
-    private static ParentUsage ReadUsageEvents(string sessionsDir, string path)
+    internal static ParentUsage ReadUsageEvents(string sessionsDir, string path, out bool complete)
     {
         var stream = new ParentUsage();
         SessionParser.VisitCodexSessionFileWithCompactionHistory(
@@ -316,7 +318,8 @@ internal sealed class CodexReplayPlan
                 }
                 stream.Timestamps.Add(@event.Timestamp);
                 stream.Usage.Add(@event.RawUsage());
-            });
+            },
+            out complete);
         return stream;
     }
 }

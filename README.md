@@ -30,6 +30,8 @@ dotnet test
 dotnet run --project src/CodexWidget
 ```
 
+After the first load, a refresh reads only the session files that changed.
+
 Debugging options:
 
 - `--now <iso>`: use a fixed "now", for example `--now 2026-01-02T12:00:00Z`.
