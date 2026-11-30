@@ -52,6 +52,8 @@ public sealed record UsageSection(
 /// <param name="ConfigError">Warning or error text about the config (an invalid discovered file is skipped, as in ccusage; an
 /// invalid explicit file is not applied). <c>null</c> when there is nothing to say.</param>
 /// <param name="EffectivePricing">The pricing mode the Today section was computed with.</param>
+/// <param name="History">Chart data (today by hour, this month and the last three months by day); filled by
+/// <see cref="UsageService.Load"/>, its Day / Month totals are the <see cref="Today"/> / <see cref="MonthToDate"/> sections.</param>
 public sealed record UsageSnapshot(
     DateTimeOffset ComputedAt,
     UsageSection Today,
@@ -59,7 +61,8 @@ public sealed record UsageSnapshot(
     IReadOnlyList<string> UnpricedModels,
     string? ConfigPath = null,
     string? ConfigError = null,
-    PricingMode EffectivePricing = PricingMode.Online);
+    PricingMode EffectivePricing = PricingMode.Online,
+    UsageHistory? History = null);
 
 public sealed class UsageService
 {
@@ -88,6 +91,7 @@ public sealed class UsageService
     /// total session history, not with the month. Later loads on the same instance read only the files whose size or
     /// last-write time changed (and forks whose inherited parent usage changed); the rest comes from an in-memory
     /// cache. Both sections share one read of the files, also when the two layers price differently.
+    /// <see cref="UsageSnapshot.History"/> (hourly and daily chart buckets) is built from the same settled events, without extra reads.
     /// </summary>
     /// <param name="timeZone"><c>null</c> = config <c>timezone</c>, then <c>TZ</c> / system local.</param>
     /// <param name="pricing"><c>null</c> = config <c>offline</c>, then online.</param>
@@ -129,7 +133,10 @@ public sealed class UsageService
         var todaySection = Section(today, today, daily, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), dailyMap, dailyPolicy);
         var monthSection = Section(monthStart, monthToday, monthly, monthToday.ToString("yyyy-MM", CultureInfo.InvariantCulture), monthlyMap, monthlyPolicy);
         var unpriced = CodexCost.CodexMissingPricingModels(monthly, monthlyMap);
-        
+        var history = History(
+            dailySettled, monthlySettled, today, monthToday, monthStart, dailyOptions.Zone, monthlyOptions.Zone,
+            todaySection, monthSection, dailyMap, dailyPolicy, monthlyMap, monthlyPolicy);
+
         return new UsageSnapshot(
             now,
             todaySection,
@@ -137,7 +144,8 @@ public sealed class UsageService
             unpriced,
             loaded.File?.Path,
             messages.Count == 0 ? null : string.Join("\n", messages.Distinct(StringComparer.Ordinal)),
-            dailyOptions.Shared.Offline ? PricingMode.Offline : PricingMode.Online);
+            dailyOptions.Shared.Offline ? PricingMode.Offline : PricingMode.Online,
+            history);
     }
 
     private sealed record LayerOptions(SharedArgs Shared, SpeedOption Speed, TimeZoneInfo Zone)
@@ -193,6 +201,14 @@ public sealed class UsageService
         {
             return new UsageSection(from, to, 0, 0.0, Array.Empty<ModelUsage>());
         }
+        return SectionOf(from, to, group, map, policy);
+    }
+
+    private static UsageSection SectionOf(DateOnly from, DateOnly to, CodexGroup group, PricingMap? map, CodexSpeedPolicy policy) =>
+        new(from, to, (long)group.TotalTokens, CodexCost.CalculateGroupCost(group, map, policy), ModelsOf(group, map, policy));
+
+    private static List<ModelUsage> ModelsOf(CodexGroup group, PricingMap? map, CodexSpeedPolicy policy)
+    {
         var models = new List<ModelUsage>();
         foreach (var (name, usage) in group.Models)
         {
@@ -208,7 +224,61 @@ public sealed class UsageService
                 usage.IsFallback,
                 CodexCost.CodexModelMissingPricing(name, usage, map)));
         }
-        return new UsageSection(from, to, (long)group.TotalTokens, CodexCost.CalculateGroupCost(group, map, policy), models);
+        return models;
+    }
+
+    private static UsageBucket BucketOf(
+        DateTime start, SortedDictionary<DateTime, CodexGroup> groups, PricingMap? map, CodexSpeedPolicy policy) =>
+        groups.TryGetValue(start, out var group)
+            ? new UsageBucket(start, (long)group.TotalTokens, CodexCost.CalculateGroupCost(group, map, policy), ModelsOf(group, map, policy))
+            : new UsageBucket(start, 0, 0.0, Array.Empty<ModelUsage>());
+
+    // Not a port of ccusage: chart data for the widget (hours of today, days of this month and of the last three months).
+    private static UsageHistory History(
+        List<(CodexUsageKey Key, CodexModel Model, CodexAttribution Attribution)> dailySettled,
+        List<(CodexUsageKey Key, CodexModel Model, CodexAttribution Attribution)> monthlySettled,
+        DateOnly today, DateOnly monthToday, DateOnly monthStart, TimeZoneInfo dailyZone, TimeZoneInfo monthlyZone,
+        UsageSection todaySection, UsageSection monthSection,
+        PricingMap? dailyMap, CodexSpeedPolicy dailyPolicy, PricingMap? monthlyMap, CodexSpeedPolicy monthlyPolicy)
+    {
+        var hourGroups = Aggregator.FoldBuckets(
+            dailySettled, new ReportWindow(today, today, dailyZone), local => local.Date.AddHours(local.Hour));
+        var dayStart = today.ToDateTime(TimeOnly.MinValue);
+        var hours = new List<UsageBucket>(24);
+        for (int hour = 0; hour < 24; hour++)
+        {
+            hours.Add(BucketOf(dayStart.AddHours(hour), hourGroups, dailyMap, dailyPolicy));
+        }
+
+        var quarterStart = monthStart.DayNumber < new DateOnly(1, 3, 1).DayNumber ? DateOnly.MinValue : monthStart.AddMonths(-2);
+        var quarterWindow = new ReportWindow(quarterStart, monthToday, monthlyZone);
+        var dayGroups = Aggregator.FoldBuckets(monthlySettled, quarterWindow, local => local.Date);
+        var quarterGroups = Aggregator.FoldBuckets(monthlySettled, quarterWindow, _ => DateTime.MinValue);
+        var quarterSection = quarterGroups.Count == 0
+            ? new UsageSection(quarterStart, monthToday, 0, 0.0, Array.Empty<ModelUsage>())
+            : SectionOf(quarterStart, monthToday, quarterGroups.Values.First(), monthlyMap, monthlyPolicy);
+
+        var monthEnd = new DateOnly(monthStart.Year, monthStart.Month, DateTime.DaysInMonth(monthStart.Year, monthStart.Month));
+        var days = new List<UsageBucket>();
+        var monthDays = new List<UsageBucket>();
+        for (var day = quarterStart; ; day = day.AddDays(1))
+        {
+            var bucket = BucketOf(day.ToDateTime(TimeOnly.MinValue), dayGroups, monthlyMap, monthlyPolicy);
+            days.Add(bucket);
+            if (day.DayNumber >= monthStart.DayNumber)
+            {
+                monthDays.Add(bucket);
+            }
+            if (day == monthEnd)
+            {
+                break;
+            }
+        }
+
+        return new UsageHistory(
+            new UsagePeriod(todaySection, hours),
+            new UsagePeriod(monthSection, monthDays),
+            new UsagePeriod(quarterSection, days));
     }
 
     private List<string> ResolveHomes() =>

@@ -208,11 +208,15 @@ internal static class DateUtils
     }
 
     // Port of date_utils.rs: date_at
-    public static DateOnly DateAtIso(long timestamp, TimeZoneInfo timezone)
+    public static DateOnly DateAtIso(long timestamp, TimeZoneInfo timezone) =>
+        DateOnly.FromDateTime(LocalAt(timestamp, timezone));
+
+    // Wall-clock time of a UTC-millisecond timestamp in `timezone` (shared by DateAtIso and the chart buckets).
+    public static DateTime LocalAt(long timestamp, TimeZoneInfo timezone)
     {
         long clamped = Math.Clamp(timestamp, SupportedMinMillis, SupportedMaxMillis);
         var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(clamped), timezone);
-        return DateOnly.FromDateTime(local.DateTime);
+        return local.DateTime;
     }
 
     public static string FormatRfc3339Millis(long timestamp) 

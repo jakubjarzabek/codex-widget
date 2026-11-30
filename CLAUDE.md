@@ -42,7 +42,7 @@ Other projects: `tools/CodexUsage.Cli` (console), `tools/PricingDataGen` (consol
 
 ## Contracts — don't change these signatures; ask the orchestrator in your report if one must change
 - `src/CodexUsage/Report/CodexReport.cs` — `ReportRequest` + `CodexReport.RenderJson` (used by the CLI and the golden tests).
-- `src/CodexUsage/UsageService.cs` — `UsageService` / `UsageSnapshot` (used by the widget).
+- `src/CodexUsage/UsageService.cs` — `UsageService` / `UsageSnapshot` (used by the widget). `UsageSnapshot.History` (`src/CodexUsage/UsageHistory.cs`, not a port) holds the chart buckets of the usage window.
 - `src/CodexUsage/Model/CodexServiceTier.cs`, `src/CodexUsage/Common/Sat.cs`.
 
 ## Building & testing — several agents work in this tree at the same time

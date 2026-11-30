@@ -36,6 +36,9 @@ public partial class MainWindow : Window
     private bool _loading, _pending;
     private UsageSnapshot? _snapshot;
     private string? _error;
+    private Point? _press;
+    private bool _suppressOpen, _releasing;
+    private UsageWindow? _usage;
 
     public MainWindow(DateTimeOffset? fixedNow, string? configPath = null)
     {
@@ -82,7 +85,10 @@ public partial class MainWindow : Window
             RequestRefresh();
         };
 
-        MouseLeftButtonDown += OnDrag;
+        MouseLeftButtonDown += OnPress;
+        MouseMove += OnMove;
+        MouseLeftButtonUp += OnRelease;
+        LostMouseCapture += (_, _) => { if (!_releasing) _press = null; };
         _timer.Tick += (_, _) => RequestRefresh();
         _timer.Start();
         _debounce.Tick += (_, _) => { _debounce.Stop(); RequestRefresh(); };
@@ -143,14 +149,63 @@ public partial class MainWindow : Window
         RequestRefresh();
     }
 
-    private void OnDrag(object sender, MouseButtonEventArgs e)
+    private void OnPress(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        try { DragMove(); } catch { return; }
+        _press = e.GetPosition(this);
+        // Pressing the widget deactivates (and so hides) an open flyout before this handler runs.
+        _suppressOpen = _usage is { IsVisible: true }
+                        || _usage != null && Environment.TickCount64 - _usage.HiddenByDeactivationAt < 300;
+        CaptureMouse();
+    }
+
+    private void OnMove(object sender, MouseEventArgs e)
+    {
+        if (_press is not { } p || e.LeftButton != MouseButtonState.Pressed) return;
+        var now = e.GetPosition(this);
+        if (Math.Abs(now.X - p.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(now.Y - p.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _press = null;
+        ReleaseMouseCapture();
+        // DragMove anchors at the current pointer position: catch up on the distance moved before the drag threshold.
+        Left += now.X - p.X;
+        Top += now.Y - p.Y;
+        try { DragMove(); } catch { }
         ClampToScreen();
         _settings.Left = Left;
         _settings.Top = Top;
         _settings.Save();
+    }
+
+    private void OnRelease(object sender, MouseButtonEventArgs e)
+    {
+        if (_press == null) return;
+        _press = null;
+        _releasing = true;
+        try { ReleaseMouseCapture(); } finally { _releasing = false; }
+        ToggleUsage();
+    }
+
+    private void ToggleUsage()
+    {
+        if (_usage is { IsVisible: true }) { _usage.Hide(); return; }
+        if (_suppressOpen) return;
+        if (_usage == null)
+        {
+            var w = new UsageWindow { Owner = this };
+            w.Closed += (_, _) => { if (ReferenceEquals(_usage, w)) _usage = null; };
+            w.IsVisibleChanged += (_, _) => SetTipEnabled(!w.IsVisible);
+            _usage = w;
+        }
+        _usage.Update(_snapshot, FooterLine(), _error);
+        SetTipEnabled(false);
+        _usage.ShowNear(this);
+    }
+
+    private void SetTipEnabled(bool enabled)
+    {
+        ToolTipService.SetIsEnabled(Card, enabled);
+        if (!enabled) _tip.IsOpen = false;
     }
 
     private void ClampToScreen()
@@ -219,6 +274,7 @@ public partial class MainWindow : Window
             _vm.Error = _error;
             _vm.Status = _error != null ? "⚠ error" : "";
             UpdateTip();
+            UpdateUsage();
             
             if (_pending)
             {
@@ -234,6 +290,7 @@ public partial class MainWindow : Window
         _vm.Error = message;
         _vm.Status = "⚠ error";
         UpdateTip();
+        UpdateUsage();
     }
 
     private void ApplySnapshot(UsageSnapshot s)
@@ -305,11 +362,7 @@ public partial class MainWindow : Window
         {
             root.Children.Add(Table($"Today ({s.Today.From.ToString("yyyy-MM-dd", Inv)})", s.Today));
             root.Children.Add(Table($"Month to date ({s.MonthToDate.To.ToString("MMM yyyy", Inv)})", s.MonthToDate));
-            var footer = $"Updated {s.ComputedAt.ToLocalTime().ToString("HH:mm:ss", Inv)} · pricing "
-                         + (s.EffectivePricing == PricingMode.Online ? "online" : "offline")
-                         + (_settings.Pricing == PricingChoice.Auto ? " (auto)" : "");
-            footer += "\nConfig: " + (s.ConfigPath ?? "none");
-            if (s.UnpricedModels.Count > 0) footer += "\nUnpriced: " + string.Join(", ", s.UnpricedModels);
+            var footer = FooterText(s);
             root.Children.Add(new TextBlock { Text = footer, FontSize = 10, Foreground = Brushes.Gray, Margin = new Thickness(0, 8, 0, 0) });
         }
         else root.Children.Add(new TextBlock { Text = "No data yet" });
@@ -327,6 +380,27 @@ public partial class MainWindow : Window
             });
         _tip.Content = root;
     }
+
+    private string FooterText(UsageSnapshot s)
+    {
+        var footer = $"Updated {s.ComputedAt.ToLocalTime().ToString("HH:mm:ss", Inv)} · pricing "
+                     + (s.EffectivePricing == PricingMode.Online ? "online" : "offline")
+                     + (_settings.Pricing == PricingChoice.Auto ? " (auto)" : "");
+        footer += "\nConfig: " + (s.ConfigPath ?? "none");
+        if (s.UnpricedModels.Count > 0) footer += "\nUnpriced: " + string.Join(", ", s.UnpricedModels);
+        return footer;
+    }
+
+    /// <summary>The flyout footer: the tooltip footer on one line, plus the config error.</summary>
+    private string? FooterLine()
+    {
+        if (_snapshot is not { } s) return null;
+        var line = FooterText(s).Replace("\n", " · ");
+        if (s.ConfigError is { } err) line += " · Config error: " + err;
+        return line;
+    }
+
+    private void UpdateUsage() => _usage?.Update(_snapshot, FooterLine(), _error);
 
     private static UIElement Table(string title, UsageSection sec)
     {
@@ -379,5 +453,7 @@ public partial class MainWindow : Window
         foreach (var w in _cfgWatchers) w.Dispose();
         _cfgWatchers.Clear();
         _tray.Dispose();
+        try { _usage?.Close(); } catch { }
+        _usage = null;
     }
 }

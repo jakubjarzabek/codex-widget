@@ -145,4 +145,25 @@ internal static class Aggregator
         }
         return labeled;
     }
+
+    // Not a port of ccusage: chart buckets for the widget's usage window.
+    public static SortedDictionary<DateTime, CodexGroup> FoldBuckets(
+        List<(CodexUsageKey Key, CodexModel Model, CodexAttribution Attribution)> settled,
+        ReportWindow window,
+        Func<DateTime, DateTime> bucketStart)
+    {
+        var groups = new SortedDictionary<DateTime, CodexGroup>();
+        foreach (var (key, model, attribution) in settled)
+        {
+            var local = DateUtils.LocalAt(key.Timestamp, window.Timezone);
+            if (!window.ContainsDay(DateOnly.FromDateTime(local)))
+                continue;
+
+            var start = bucketStart(local);
+            if (!groups.TryGetValue(start, out var group))
+                groups[start] = group = new CodexGroup();
+            Accumulate.AccumulateCodexUsageIntoGroup(group, key.Usage, model, key.Timestamp, attribution);
+        }
+        return groups;
+    }
 }

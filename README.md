@@ -53,6 +53,8 @@ Right-click menu (also on the tray icon):
 
 The widget follows the user's `ccusage.json` (discovered like ccusage does, except the working directory is not searched; `--config` overrides). It honours the custom model prices, mode, timezone, offline setting and Codex speed. It ignores date windows (`since`/`until`), `noCost` and display options. "Pricing: Auto" (the default) uses the config's offline setting; Online and Offline override it. The file is watched and changes refresh the widget after about 3 s. The tooltip footer shows the effective pricing, the config path (or "none") and any config error.
 
+Left-clicking the widget opens the usage window (Esc, a click elsewhere or a second click closes it; dragging still moves the widget). It has three tabs: Daily (today by hour), Monthly (the current month by day) and 3 Months (this month and the previous two, by day). Each tab shows a chart stacked by model, with a Cost / Tokens switch and a hover readout, and a table of tokens and cost per model. The Daily and Monthly totals are the same numbers as `ccusage codex daily` / `monthly`. On a daylight-saving change the repeated hour is merged into one bar.
+
 Hovering over the widget shows today's and month-to-date usage by model. Fallback-attributed models are marked "≈", and unpriced models show "no price".
 
 ## CLI
