@@ -61,13 +61,18 @@ public partial class MainWindow : Window
         SyncMenus();
 
         WindowStartupLocation = WindowStartupLocation.Manual;
-        if (_settings.Left is double l && _settings.Top is double t) { Left = l; Top = t; }
+        if (_settings is { Left: { } l, Top: { } t })
+        {
+            Left = l; 
+            Top = t;
+        }
         else
         {
             var wa = SystemParameters.WorkArea;
             Left = wa.Right - Width - 20;
             Top = wa.Bottom - Height - 20;
         }
+        
         Loaded += (_, _) =>
         {
             ClampToScreen();
@@ -121,8 +126,15 @@ public partial class MainWindow : Window
         _tray.Sync(_settings.AlwaysOnTop, _settings.StartWithWindows, _settings.Pricing);
     }
 
-    private void SetTop(bool v) { _settings.AlwaysOnTop = v; Topmost = v; _settings.Save(); SyncMenus(); }
-    private void SetAuto(bool v) { _settings.StartWithWindows = v; AutoStart.Set(v); _settings.Save(); SyncMenus(); }
+    private void SetTop(bool v)
+    {
+        _settings.AlwaysOnTop = v; Topmost = v; _settings.Save(); SyncMenus();
+    }
+
+    private void SetAuto(bool v)
+    {
+        _settings.StartWithWindows = v; AutoStart.Set(v); _settings.Save(); SyncMenus();
+    }
     private void SetPricing(PricingChoice choice)
     {
         _settings.Pricing = choice;
@@ -156,7 +168,12 @@ public partial class MainWindow : Window
 
     public void RequestRefresh()
     {
-        if (_loading) { _pending = true; return; }
+        if (_loading)
+        {
+            _pending = true; 
+            return;
+        }
+        
         _loading = true;
         _vm.Status = "updating…";
         var now = _fixedNow ?? DateTimeOffset.Now;
@@ -166,14 +183,25 @@ public partial class MainWindow : Window
             PricingChoice.Offline => PricingMode.Offline,
             _ => null,
         };
+        
         Task.Run(() =>
         {
-            try { return new LoadResult(_service.Load(now, null, pricing, null), null, _service.SessionDirectories(), _service.ConfigWatchPaths()); }
-            catch (Exception ex) { return new LoadResult(null, ex.Message, [], []); }
+            try
+            {
+                var usageSnapshot = _service.Load(now, null, pricing, null);
+                var readOnlyList = _service.SessionDirectories();
+                var configWatchPaths = _service.ConfigWatchPaths();
+                return new LoadResult(usageSnapshot, null, readOnlyList, configWatchPaths);
+            }
+            catch (Exception ex)
+            {
+                return new LoadResult(null, ex.Message, [], []);
+            }
         }).ContinueWith(t => Dispatcher.BeginInvoke(() =>
         {
             _loading = false;
-            if (t.IsFaulted) _error = t.Exception!.GetBaseException().Message;
+            if (t.IsFaulted) 
+                _error = t.Exception!.GetBaseException().Message;
             else
             {
                 var r = t.Result;
@@ -187,10 +215,16 @@ public partial class MainWindow : Window
                 }
                 else _error = r.Error;
             }
+            
             _vm.Error = _error;
             _vm.Status = _error != null ? "⚠ error" : "";
             UpdateTip();
-            if (_pending) { _pending = false; RequestRefresh(); }
+            
+            if (_pending)
+            {
+                _pending = false; 
+                RequestRefresh();
+            }
         }));
     }
 

@@ -20,8 +20,8 @@ internal enum ColorChoice
 /// <summary>Port of ccusage-cli types.rs: SharedArgs (the fields the config layers can set).</summary>
 internal sealed class SharedArgs
 {
-    public IsoDate? Since { get; set; }
-    public IsoDate? Until { get; set; }
+    public DateOnly? Since { get; set; }
+    public DateOnly? Until { get; set; }
     public bool Json { get; set; }
     public CostMode Mode { get; set; } = CostMode.Auto;
     public bool Debug { get; set; }
@@ -289,7 +289,7 @@ internal sealed class ConfigContext
         var (warnField, paired) = sinceFlag ? (untilPath, sincePath) : (sincePath, untilPath);
         Warn(warnField, paired, message);
 
-        (IsoDate Since, IsoDate Until)? fallback = null;
+        (DateOnly Since, DateOnly Until)? fallback = null;
         for (int index = firstSource - 1; index >= 0; index--)
         {
             var (path, layer) = layers[index];
@@ -297,7 +297,7 @@ internal sealed class ConfigContext
             {
                 continue;
             }
-            if (ConfigSchema.CompareDates(layerSince, layerUntil) > 0)
+            if (layerSince.CompareTo(layerUntil) > 0)
             {
                 Warn(
                     $"{path}.since",
@@ -306,8 +306,8 @@ internal sealed class ConfigContext
                 continue;
             }
             bool compatible =
-                (!sinceFlag || shared.Since is not { } flagSince || ConfigSchema.CompareDates(flagSince, layerUntil) <= 0)
-                && (!untilFlag || shared.Until is not { } flagUntil || ConfigSchema.CompareDates(layerSince, flagUntil) <= 0);
+                (!sinceFlag || shared.Since is not { } flagSince || flagSince.CompareTo(layerUntil) <= 0)
+                && (!untilFlag || shared.Until is not { } flagUntil || layerSince.CompareTo(flagUntil) <= 0);
             if (compatible)
             {
                 fallback = (layerSince, layerUntil);

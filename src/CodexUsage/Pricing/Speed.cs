@@ -72,7 +72,7 @@ internal sealed class SpeedMultipliers
 // Port of speed.rs: SpeedMultiplierOverrides
 internal sealed class SpeedMultiplierOverrides
 {
-    private readonly Dictionary<string, double> _exact = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _exact = new Dictionary<string, double>(StringComparer.Ordinal);
 
     // Iteration order of the Rust FxHashMap is unobservable here: at most one prefix can match one part.
     private readonly List<KeyValuePair<string, double>> _normalizedPrefix = [];
@@ -120,9 +120,8 @@ internal sealed class SpeedMultiplierOverrides
     internal double? MultiplierFor(string model)
     {
         if (_exact.TryGetValue(model, out double direct))
-        {
             return direct;
-        }
+        
         string? modelAlias = PricingKeys.PricingAlias(model);
         if (modelAlias != null && _exact.TryGetValue(modelAlias, out double viaAlias))
         {

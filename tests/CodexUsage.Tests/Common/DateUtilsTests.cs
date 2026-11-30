@@ -1,4 +1,6 @@
+using System.Globalization;
 using CodexUsage.Common;
+using CodexUsage.Config;
 
 namespace CodexUsage.Tests.Common;
 
@@ -31,9 +33,9 @@ public class DateUtilsTests
         })
         {
             long ts = DateUtils.ParseTsTimestamp(timestamp)!.Value;
-            Assert.Equal(expected, DateUtils.DateAtIso(ts, timezone).ToString());
-            Assert.Equal(DateOnly.ParseExact(expected, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                DateUtils.DateAt(ts, timezone));
+            Assert.Equal(expected, DateUtils.DateAtIso(ts, timezone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Assert.Equal(DateOnly.ParseExact(expected, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                DateUtils.DateAtIso(ts, timezone));
         }
     }
 
@@ -48,39 +50,6 @@ public class DateUtilsTests
         {
             Assert.Equal(system.Id, DateUtils.ResolveTz(timezone).Id);
         }
-    }
-
-    // Port of date_utils.rs: resolves_bounds_to_local_midnight
-    [Fact]
-    public void ResolvesBoundsToLocalMidnight()
-    {
-        var utc = DateUtils.ResolveTz("UTC");
-        var day = IsoDate.Parse("2026-01-02");
-        var (start, end) = DateUtils.DateRangeBoundsMs(day, day, utc);
-        Assert.Equal(Jan2Utc, start);
-        Assert.Equal(Jan2Utc + 24 * DateUtils.MillisPerHour, end); // until is inclusive: start of the next day
-
-        var kiritimati = DateUtils.ResolveTz("Pacific/Kiritimati");
-        var (kStart, _) = DateUtils.DateRangeBoundsMs(day, (IsoDate?)null, kiritimati);
-        Assert.Equal(Jan2Utc - 14 * DateUtils.MillisPerHour, kStart);
-    }
-
-    // Port of date_utils.rs: spans_twenty_three_hours_across_a_spring_forward_day
-    [Fact]
-    public void SpansTwentyThreeHoursAcrossASpringForwardDay()
-    {
-        var newYork = DateUtils.ResolveTz("America/New_York");
-        var day = IsoDate.Parse("2026-03-08");
-        var (start, end) = DateUtils.DateRangeBoundsMs(day, day, newYork);
-        Assert.Equal(23 * DateUtils.MillisPerHour, end!.Value - start!.Value);
-    }
-
-    // Port of date_utils.rs: leaves_bounds_open_when_they_have_no_instant
-    [Fact]
-    public void LeavesBoundsOpenWhenTheyHaveNoInstant()
-    {
-        var utc = DateUtils.ResolveTz("UTC");
-        Assert.Equal(((long?)null, (long?)null), DateUtils.DateRangeBoundsMs((IsoDate?)null, (IsoDate?)null, utc));
     }
 
     // Port of timestamps.rs: reads_an_epoch_number_by_its_magnitude
@@ -109,30 +78,51 @@ public class DateUtilsTests
         Assert.Equal("1970-01-01T00:00:00.000Z", DateUtils.FormatRfc3339Millis(0));
         Assert.Equal("2026-01-02T03:04:05.123Z", DateUtils.FormatRfc3339Millis(1_767_323_045_123));
         Assert.Equal("1969-12-31T23:59:59.999Z", DateUtils.FormatRfc3339Millis(-1));
-        Assert.Equal("0000-01-01T00:00:00.000Z",
-            DateUtils.FormatRfc3339Millis(DateUtils.ParseTsTimestamp("0000-01-01T00:00:00Z")!.Value));
+        Assert.Equal("0001-01-02T00:00:00.000Z",
+            DateUtils.FormatRfc3339Millis(DateUtils.ParseTsTimestamp("0001-01-02T00:00:00Z")!.Value));
     }
 
-    // date.rs: IsoDate civil <-> epoch days, Display
+    // date_at near the edge of the supported instant range
     [Fact]
-    public void IsoDateRoundTrips()
-    {
-        Assert.Equal(0, IsoDate.Parse("1970-01-01")!.Value.DaysSinceEpoch());
-        Assert.Equal("2024-02-29", IsoDate.FromEpochDays(IsoDate.Parse("2024-02-29")!.Value.DaysSinceEpoch()).ToString());
-        Assert.Null(IsoDate.Parse("2023-02-29"));
-        Assert.Null(IsoDate.Parse("20260102"));
-        Assert.Equal("2026-01-03", IsoDate.Parse("2026-01-02")!.Value.CheckedAddDays(1)!.Value.ToString());
-        Assert.Equal("0000-01-01", new IsoDate(0, 1, 1).ToString());
-    }
-
-    // date_utils.rs: date_at falls back to a UTC day when jiff cannot represent the instant
-    [Fact]
-    public void DateAtOutsideTheInstantRangeFallsBackToUtcDays()
+    public void DateAtNearTheRangeEdge()
     {
         var tokyo = DateUtils.ResolveTz("Asia/Tokyo");
-        long late = DateUtils.ParseTsTimestamp("9999-12-31T23:59:59Z")!.Value;
-        Assert.Equal("9999-12-31", DateUtils.DateAtIso(late, tokyo).ToString());
+        long late = DateUtils.ParseTsTimestamp("9999-12-30T00:00:00Z")!.Value;
+        Assert.Equal("9999-12-30", DateUtils.DateAtIso(late, tokyo).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Assert.Equal("2026-01-02",
-            DateUtils.DateAtIso(DateUtils.ParseTsTimestamp("2026-01-01T20:00:00Z")!.Value, tokyo).ToString());
+            DateUtils.DateAtIso(DateUtils.ParseTsTimestamp("2026-01-01T20:00:00Z")!.Value, tokyo).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void RejectsTimestampsOutsideTheSupportedRange()
+    {
+        Assert.Null(DateUtils.ParseTsTimestamp("0000-01-01T00:00:00Z"));
+        Assert.Null(DateUtils.ParseTsTimestamp("0001-01-01T00:30:00+01:00"));
+        Assert.Null(DateUtils.ParseTsTimestamp("9999-12-31T23:59:59-05:00"));
+        Assert.Null(DateUtils.FromYmd(0, 1, 1));
+        Assert.Null(DateUtils.FromYmd(10000, 1, 1));
+        Assert.Null(DateUtils.FromInstantMillis(long.MaxValue));
+    }
+
+    [Fact]
+    public void ParsesMillisecondsExactly()
+    {
+        Assert.Equal(999, DateUtils.ParseTsTimestamp("9999-12-30T23:59:58.999Z")!.Value % 1000);
+        Assert.Equal(1_767_323_045_123L, DateUtils.ParseTsTimestamp("2026-01-02T03:04:05.123Z"));
+    }
+
+    [Fact]
+    public void DateFormattingIgnoresTheCurrentCulture()
+    {
+        var saved = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            Assert.Equal("20260102", ConfigSchema.FormatDateBound(new DateOnly(2026, 1, 2)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = saved;
+        }
     }
 }

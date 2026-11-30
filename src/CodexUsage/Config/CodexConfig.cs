@@ -15,8 +15,8 @@ internal sealed record CodexCliOverrides(
     CostMode? Mode = null,
     PricingMode? Pricing = null,
     SpeedOption? Speed = null,
-    IsoDate? Since = null,
-    IsoDate? Until = null,
+    DateOnly? Since = null,
+    DateOnly? Until = null,
     string? TimeZone = null);
 
 /// <summary>
@@ -74,7 +74,7 @@ internal static class CodexConfig
         ConfigContext context, SharedArgs shared, bool statusline, bool sinceFlag, bool untilFlag)
     {
         if (shared.Since is not { } since || shared.Until is not { } until
-            || ConfigSchema.CompareDates(since, until) <= 0)
+            || since.CompareTo(until) <= 0)
         {
             return;
         }

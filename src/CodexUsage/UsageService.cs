@@ -1,4 +1,5 @@
 using CodexUsage.Aggregate;
+using System.Globalization;
 using CodexUsage.Common;
 using CodexUsage.Config;
 using CodexUsage.Model;
@@ -93,12 +94,9 @@ public sealed class UsageService
         var dailyOptions = Resolve(loaded, ReportKind.Daily, timeZone, pricing, speed, messages);
         var monthlyOptions = Resolve(loaded, ReportKind.Monthly, timeZone, pricing, speed, messages);
 
-        var todayIso = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), dailyOptions.Zone);
-        var today = todayIso.ToDateOnly();
-        var monthTodayIso = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), monthlyOptions.Zone);
-        var monthToday = monthTodayIso.ToDateOnly();
+        var today = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), dailyOptions.Zone);
+        var monthToday = DateUtils.DateAtIso(now.ToUnixTimeMilliseconds(), monthlyOptions.Zone);
         var monthStart = new DateOnly(monthToday.Year, monthToday.Month, 1);
-        var monthStartIso = new IsoDate(monthTodayIso.Year, monthTodayIso.Month, 1);
 
         var sources = CodexHomes.CodexUsageSourcesFromHomes(ResolveHomes());
         PricingMap? dailyMap = CodexConfig.LoadPricing(dailyOptions.Shared);
@@ -111,15 +109,14 @@ public sealed class UsageService
         // One pass over the files and the dedupe, then two groupings of the settled events.
         var dailySettled = Aggregator.LoadSettled(sources, dailyMap);
         var monthlySettled = ReferenceEquals(dailyMap, monthlyMap) ? dailySettled : Aggregator.LoadSettled(sources, monthlyMap);
-        var daily = Aggregator.Fold(dailySettled, new ReportWindow(todayIso, todayIso, dailyOptions.Zone), ReportKind.Daily);
+        var daily = Aggregator.Fold(dailySettled, new ReportWindow(today, today, dailyOptions.Zone), ReportKind.Daily);
         var monthly = Aggregator.Fold(
-            monthlySettled, new ReportWindow(monthStartIso, monthTodayIso, monthlyOptions.Zone), ReportKind.Monthly);
+            monthlySettled, new ReportWindow(monthStart, monthToday, monthlyOptions.Zone), ReportKind.Monthly);
 
-        var todaySection = Section(today, today, daily, todayIso.ToString(), dailyMap, dailyPolicy);
-        var monthSection = Section(
-            monthStart, monthToday, monthly,
-            DateUtils.Pad(monthTodayIso.Year, 4) + "-" + DateUtils.Pad(monthTodayIso.Month, 2), monthlyMap, monthlyPolicy);
+        var todaySection = Section(today, today, daily, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), dailyMap, dailyPolicy);
+        var monthSection = Section(monthStart, monthToday, monthly, monthToday.ToString("yyyy-MM", CultureInfo.InvariantCulture), monthlyMap, monthlyPolicy);
         var unpriced = CodexCost.CodexMissingPricingModels(monthly, monthlyMap);
+        
         return new UsageSnapshot(
             now,
             todaySection,
@@ -133,11 +130,13 @@ public sealed class UsageService
     private sealed record LayerOptions(SharedArgs Shared, SpeedOption Speed, TimeZoneInfo Zone)
     {
         // Two layers price identically when they would load the same pricing map.
-        public bool SamePricing(LayerOptions other) =>
-            (Shared.Mode == CostMode.Display) == (other.Shared.Mode == CostMode.Display)
-            && Shared.Offline == other.Shared.Offline
-            && Shared.PricingOverrides.Count == other.Shared.PricingOverrides.Count
-            && Shared.PricingOverrides.SequenceEqual(other.Shared.PricingOverrides);
+        public bool SamePricing(LayerOptions other)
+        {
+            return (Shared.Mode == CostMode.Display) == (other.Shared.Mode == CostMode.Display)
+                   && Shared.Offline == other.Shared.Offline
+                   && Shared.PricingOverrides.Count == other.Shared.PricingOverrides.Count
+                   && Shared.PricingOverrides.SequenceEqual(other.Shared.PricingOverrides);
+        }
     }
 
     // Resolves the options of one `codex <report>` command layer. Config problems never throw: they are reported in

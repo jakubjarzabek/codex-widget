@@ -51,8 +51,8 @@ internal sealed class Layer
 
     public string? GetString(string key) => Get(key) is { Kind: CfgKind.String } value ? value.StringValue : null;
 
-    public IsoDate? GetDate(string key) =>
-        GetString(key) is { } text ? ConfigSchema.ParseDateBound(text) : null;
+    public DateOnly? GetDate(string key) =>
+        GetString(key) is { } text ? DateUtils.ParseDateBound(text) : null;
 }
 
 /// <summary>Port of layers.rs: ConfigFile (without the pi store fields).</summary>

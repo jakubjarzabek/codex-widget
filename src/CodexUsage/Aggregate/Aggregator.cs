@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodexUsage.Common;
 using CodexUsage.Model;
 using CodexUsage.Parsing;
@@ -9,11 +10,11 @@ using CodexUsage.Report;
 namespace CodexUsage.Aggregate;
 
 // Port of ccusage-core window.rs: ReportWindow (since/until as days in the report time zone)
-internal sealed record ReportWindow(IsoDate? Since, IsoDate? Until, TimeZoneInfo Timezone)
+internal sealed record ReportWindow(DateOnly? Since, DateOnly? Until, TimeZoneInfo Timezone)
 {
     public static ReportWindow Unbounded(TimeZoneInfo timezone) => new(null, null, timezone);
 
-    private static int Cmp(IsoDate a, IsoDate b)
+    private static int Cmp(DateOnly a, DateOnly b)
     {
         int c = a.Year.CompareTo(b.Year);
         if (c != 0) return c;
@@ -22,7 +23,7 @@ internal sealed record ReportWindow(IsoDate? Since, IsoDate? Until, TimeZoneInfo
     }
 
     // Port of window.rs: ReportWindow::contains_day
-    public bool ContainsDay(IsoDate day) =>
+    public bool ContainsDay(DateOnly day) =>
         (Since is not { } since || Cmp(day, since) >= 0) && (Until is not { } until || Cmp(day, until) <= 0);
 }
 
@@ -104,27 +105,23 @@ internal static class Aggregator
         ReportWindow window,
         ReportKind kind)
     {
-        var groups = new Dictionary<IsoDate, CodexGroup>();
+        var groups = new Dictionary<DateOnly, CodexGroup>();
         foreach (var (key, model, attribution) in settled)
         {
             var date = DateUtils.DateAtIso(key.Timestamp, window.Timezone);
             if (!window.ContainsDay(date))
-            {
                 continue;
-            }
-            var period = kind == ReportKind.Monthly ? date with { Day = 1 } : date;
-            if (!groups.TryGetValue(period, out var group))
-            {
+            
+            var period = kind == ReportKind.Monthly ? new DateOnly(date.Year, date.Month, 1) : date;
+            
+            if (!groups.TryGetValue(period, out var group)) 
                 groups[period] = group = new CodexGroup();
-            }
             Accumulate.AccumulateCodexUsageIntoGroup(group, key.Usage, model, key.Timestamp, attribution);
         }
         var labeled = new SortedDictionary<string, CodexGroup>(StringComparer.Ordinal);
         foreach (var (period, group) in groups)
         {
-            string label = kind == ReportKind.Monthly
-                ? DateUtils.Pad(period.Year, 4) + "-" + DateUtils.Pad(period.Month, 2)
-                : period.ToString();
+            string label = period.ToString(kind == ReportKind.Monthly ? "yyyy-MM" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
             labeled[label] = group;
         }
         return labeled;

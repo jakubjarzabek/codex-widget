@@ -9,18 +9,18 @@ internal static class ModelResolve
     internal const string CODEX_AUTO_REVIEW_DEFAULT_MODEL = "gpt-5";
 
     // Port of model.rs: CodexAutoReviewFallback
-    internal readonly record struct CodexAutoReviewFallback((int Year, uint Month, uint Day) ReleasedOn, string Model);
+    internal readonly record struct CodexAutoReviewFallback(DateOnly ReleasedOn, string Model);
 
     // NOTE(2026-09-17, #1753): The server can reroute `codex-auto-review` without a public model release. The rollout omits the resolved model, so a new timeline entry needs routing evidence.
     internal static readonly CodexAutoReviewFallback[] CODEX_AUTO_REVIEW_FALLBACKS =
     {
-        new((2026, 7, 30), "gpt-5.6-luna"),
-        new((2026, 3, 5), "gpt-5.4"),
-        new((2026, 2, 5), "gpt-5.3-codex"),
-        new((2025, 12, 11), "gpt-5.2-codex"),
-        new((2025, 11, 13), "gpt-5.1-codex"),
-        new((2025, 9, 15), "gpt-5-codex"),
-        new((2025, 8, 7), CODEX_AUTO_REVIEW_DEFAULT_MODEL),
+        new(new DateOnly(2026, 7, 30), "gpt-5.6-luna"),
+        new(new DateOnly(2026, 3, 5), "gpt-5.4"),
+        new(new DateOnly(2026, 2, 5), "gpt-5.3-codex"),
+        new(new DateOnly(2025, 12, 11), "gpt-5.2-codex"),
+        new(new DateOnly(2025, 11, 13), "gpt-5.1-codex"),
+        new(new DateOnly(2025, 9, 15), "gpt-5-codex"),
+        new(new DateOnly(2025, 8, 7), CODEX_AUTO_REVIEW_DEFAULT_MODEL),
     };
 
     // Port of model.rs: resolve_codex_usage_model
@@ -55,26 +55,18 @@ internal static class ModelResolve
             return null;
         }
         var parts = DateUtils.UtcPartsOf(timestamp);
-        var date = (parts.Year, parts.Month, parts.Day);
+        var date = new DateOnly(parts.Year, parts.Month, parts.Day);
         CodexAutoReviewFallback? routed = null;
         foreach (var fallback in CODEX_AUTO_REVIEW_FALLBACKS)
         {
             // filter(released_on <= date).max_by_key(released_on); max_by_key returns the last maximum
-            if (Compare(fallback.ReleasedOn, date) <= 0
-                && (routed is null || Compare(fallback.ReleasedOn, routed.Value.ReleasedOn) >= 0))
+            if (fallback.ReleasedOn.CompareTo(date) <= 0
+                && (routed is null || fallback.ReleasedOn.CompareTo(routed.Value.ReleasedOn) >= 0))
             {
                 routed = fallback;
             }
         }
         return routed?.Model ?? CODEX_AUTO_REVIEW_DEFAULT_MODEL;
-    }
-
-    private static int Compare((int Year, uint Month, uint Day) a, (int Year, uint Month, uint Day) b)
-    {
-        int c = a.Year.CompareTo(b.Year);
-        if (c != 0) return c;
-        c = a.Month.CompareTo(b.Month);
-        return c != 0 ? c : a.Day.CompareTo(b.Day);
     }
 
     // Port of model.rs: codex_model_from_payload

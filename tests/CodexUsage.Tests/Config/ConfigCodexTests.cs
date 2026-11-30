@@ -11,7 +11,8 @@ namespace CodexUsage.Tests.Config;
 // How `ccusage codex daily|monthly|statusline` combine config layers and flags, and the end-to-end effect on the JSON.
 public class ConfigCodexTests
 {
-    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-01-15T12:00:00Z", CultureInfo.InvariantCulture);
+    private static readonly DateTimeOffset Now =
+        DateTimeOffset.Parse("2026-01-15T12:00:00Z", CultureInfo.InvariantCulture);
 
     private static ConfigContext Explicit(string raw, ReportKind kind)
     {
@@ -37,18 +38,21 @@ public class ConfigCodexTests
                 $"{{\"timestamp\":\"{timestamp}\",\"type\":\"turn_context\",\"payload\":{{\"model\":\"{model}\"}}}}\n"
                 + $"{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":{{\"last_token_usage\":{{\"input_tokens\":{input},\"cached_input_tokens\":20000,\"output_tokens\":5000,\"reasoning_output_tokens\":0,\"total_tokens\":105000}}}}}}}}\n");
         }
+
         return dir;
     }
 
     private static JsonDocument Render(
         TempDir home, string? config, ReportKind kind = ReportKind.Daily, PricingMode? pricing = PricingMode.Offline,
-        CostMode? mode = null, SpeedOption? speed = null, string? timeZone = "UTC", DateOnly? since = null, DateOnly? until = null)
+        CostMode? mode = null, SpeedOption? speed = null, string? timeZone = "UTC", DateOnly? since = null,
+        DateOnly? until = null)
     {
         ConfigSource source = ConfigSource.None;
         if (config is not null)
         {
             source = ConfigSource.Explicit(home.WriteFile("ccusage.json", config));
         }
+
         string json = CodexReport.RenderJson(new ReportRequest(
             kind, [home.PathOf("home")], Now, timeZone, pricing, speed, since, until, mode, source));
         return JsonDocument.Parse(json);
@@ -69,7 +73,8 @@ public class ConfigCodexTests
     {
         var none = Explicit("{}", ReportKind.Daily);
         Assert.False(CodexConfig.ResolveOptions(none, false, new CodexCliOverrides()).Shared.Offline);
-        Assert.True(CodexConfig.ResolveOptions(Explicit("{}", ReportKind.Today), true, new CodexCliOverrides()).Shared.Offline);
+        Assert.True(CodexConfig.ResolveOptions(Explicit("{}", ReportKind.Today), true, new CodexCliOverrides()).Shared
+            .Offline);
     }
 
     [Fact]
@@ -77,11 +82,13 @@ public class ConfigCodexTests
     {
         var offline = Explicit("{\"defaults\":{\"offline\":true}}", ReportKind.Daily);
         Assert.True(CodexConfig.ResolveOptions(offline, false, new CodexCliOverrides()).Shared.Offline);
-        Assert.False(CodexConfig.ResolveOptions(offline, false, new CodexCliOverrides(Pricing: PricingMode.Online)).Shared.Offline);
+        Assert.False(CodexConfig.ResolveOptions(offline, false, new CodexCliOverrides(Pricing: PricingMode.Online))
+            .Shared.Offline);
 
         var noOffline = Explicit("{\"defaults\":{\"offline\":true,\"noOffline\":true}}", ReportKind.Daily);
         Assert.False(CodexConfig.ResolveOptions(noOffline, false, new CodexCliOverrides()).Shared.Offline);
-        Assert.True(CodexConfig.ResolveOptions(noOffline, false, new CodexCliOverrides(Pricing: PricingMode.Offline)).Shared.Offline);
+        Assert.True(CodexConfig.ResolveOptions(noOffline, false, new CodexCliOverrides(Pricing: PricingMode.Offline))
+            .Shared.Offline);
 
         // a config `offline:false` can turn the offline statusline default off
         var statusline = Explicit("{\"commands\":{\"statusline\":{\"offline\":false}}}", ReportKind.Today);
@@ -110,11 +117,11 @@ public class ConfigCodexTests
         var (shared, speed) = CodexConfig.ResolveOptions(
             context, false,
             new CodexCliOverrides(
-                CostMode.Auto, null, SpeedOption.Standard, new IsoDate(2026, 1, 10), new IsoDate(2026, 1, 20)));
+                CostMode.Auto, null, SpeedOption.Standard, new DateOnly(2026, 1, 10), new DateOnly(2026, 1, 20)));
         Assert.Equal(CostMode.Auto, shared.Mode);
         Assert.Equal(SpeedOption.Standard, speed);
-        Assert.Equal("20260110", DateText(shared.Since));
-        Assert.Equal("20260120", DateText(shared.Until));
+        Assert.Equal("20260110", ConfigTestSupport.DateText(shared.Since));
+        Assert.Equal("20260120", ConfigTestSupport.DateText(shared.Until));
     }
 
     [Fact]
@@ -152,17 +159,21 @@ public class ConfigCodexTests
         Assert.Equal(TimeSpan.FromHours(9), CodexConfig.ResolveTimezone(context, null, true).BaseUtcOffset);
 
         using var bad = new TempDir();
-        bad.WriteFile("ccusage.json", "{\"commands\":{\"statusline\":{\"timezone\":\"Mars/Phobos\"},\"codex statusline\":{\"timezone\":\"Asia/Tokyo\"}}}");
-        var badContext = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(bad.Root), false), ReportKind.Today);
+        bad.WriteFile("ccusage.json",
+            "{\"commands\":{\"statusline\":{\"timezone\":\"Mars/Phobos\"},\"codex statusline\":{\"timezone\":\"Asia/Tokyo\"}}}");
+        var badContext = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(bad.Root), false),
+            ReportKind.Today);
         Assert.Equal(TimeSpan.FromHours(9), CodexConfig.ResolveTimezone(badContext, null, true).BaseUtcOffset);
 
         using var worse = new TempDir();
         worse.WriteFile("ccusage.json", "{\"commands\":{\"statusline\":{\"timezone\":\"Mars/Phobos\"}}}");
-        var worseContext = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(worse.Root), false), ReportKind.Today);
+        var worseContext = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(worse.Root), false),
+            ReportKind.Today);
         // nothing valid left: warn and fall back to the system zone instead of failing
         var system = DateUtils.ResolveTz(null);
         Assert.Equal(system.Id, CodexConfig.ResolveTimezone(worseContext, null, true).Id);
-        Assert.Contains(worseContext.Warnings, w => w.Contains("unknown IANA timezone 'Mars/Phobos'", StringComparison.Ordinal));
+        Assert.Contains(worseContext.Warnings,
+            w => w.Contains("unknown IANA timezone 'Mars/Phobos'", StringComparison.Ordinal));
         // ... while the same bad value is fatal for daily
         var daily = CodexConfig.Context(
             ConfigDiscovery.LoadConfigValue(null, EnvWith(worse.Root), false), ReportKind.Daily);
@@ -174,19 +185,21 @@ public class ConfigCodexTests
     {
         var daily = Explicit("{\"defaults\":{\"since\":\"2026-01-20\",\"until\":\"2026-01-01\"}}", ReportKind.Daily);
         var (shared, _) = CodexConfig.ResolveOptions(daily, false, new CodexCliOverrides());
-        var error = Assert.Throws<ConfigException>(() => CodexConfig.ValidateDateWindow(daily, shared, false, false, false));
+        var error = Assert.Throws<ConfigException>(() =>
+            CodexConfig.ValidateDateWindow(daily, shared, false, false, false));
         Assert.Equal("The --since date '20260120' is later than the --until date '20260101'.", error.Message);
 
         using var dir = new TempDir();
         dir.WriteFile(
             "ccusage.json",
             "{\"defaults\":{\"since\":\"2026-01-02\",\"until\":\"2026-01-09\"},\"commands\":{\"statusline\":{\"since\":\"2026-01-20\",\"until\":\"2026-01-01\"}}}");
-        var context = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(dir.Root), false), ReportKind.Today);
+        var context = CodexConfig.Context(ConfigDiscovery.LoadConfigValue(null, EnvWith(dir.Root), false),
+            ReportKind.Today);
         var (statusline, _) = CodexConfig.ResolveOptions(context, true, new CodexCliOverrides());
         CodexConfig.ValidateDateWindow(context, statusline, true, false, false);
         // the previous layer with a valid window takes over
-        Assert.Equal("20260102", DateText(statusline.Since));
-        Assert.Equal("20260109", DateText(statusline.Until));
+        Assert.Equal("20260102", ConfigTestSupport.DateText(statusline.Since));
+        Assert.Equal("20260109", ConfigTestSupport.DateText(statusline.Until));
         Assert.NotEmpty(context.Warnings);
     }
 
@@ -200,7 +213,8 @@ public class ConfigCodexTests
         Assert.Equal("Pro", plain.RootElement.GetProperty("totals").GetProperty("unpricedModels")[0].GetString());
         double plainCost = Cost(plain.RootElement.GetProperty("daily")[1]);
         using var priced = Render(
-            home, "{\"defaults\":{\"pricingOverrides\":{\"Pro\":{\"inputCostPerToken\":1e-7,\"outputCostPerToken\":2e-6}}}}");
+            home,
+            "{\"defaults\":{\"pricingOverrides\":{\"Pro\":{\"inputCostPerToken\":1e-7,\"outputCostPerToken\":2e-6}}}}");
         var row = priced.RootElement.GetProperty("daily")[1];
         Assert.True(Cost(row) > plainCost);
         Assert.False(priced.RootElement.GetProperty("totals").TryGetProperty("unpricedModels", out _));
@@ -212,7 +226,8 @@ public class ConfigCodexTests
     {
         using var home = Home();
         using var doc = Render(
-            home, "{\"defaults\":{\"pricingOverrides\":{\"[codex] Pro\":{\"inputCostPerToken\":1e-7,\"outputCostPerToken\":2e-6}}}}");
+            home,
+            "{\"defaults\":{\"pricingOverrides\":{\"[codex] Pro\":{\"inputCostPerToken\":1e-7,\"outputCostPerToken\":2e-6}}}}");
         // Verified against ccusage 20.1.2 (npx): `[codex] Pro` prices the logged model `Pro`; the totals list nothing unpriced.
         Assert.False(doc.RootElement.GetProperty("totals").TryGetProperty("unpricedModels", out _));
     }
@@ -223,7 +238,8 @@ public class ConfigCodexTests
         using var home = Home();
         using var plain = Render(home, null);
         using var cheap = Render(
-            home, "{\"defaults\":{\"pricingOverrides\":{\"gpt-5\":{\"inputCostPerToken\":1e-9,\"outputCostPerToken\":1e-9}}}}");
+            home,
+            "{\"defaults\":{\"pricingOverrides\":{\"gpt-5\":{\"inputCostPerToken\":1e-9,\"outputCostPerToken\":1e-9}}}}");
         double before = Cost(plain.RootElement.GetProperty("daily")[1]);
         double after = Cost(cheap.RootElement.GetProperty("daily")[1]);
         Assert.True(before > 0);
@@ -240,6 +256,7 @@ public class ConfigCodexTests
             Assert.Equal(0.0, display.RootElement.GetProperty("totals").GetProperty("costUSD").GetDouble());
             Assert.False(display.RootElement.GetProperty("totals").TryGetProperty("unpricedModels", out _));
         }
+
         using var calculate = Render(home, config, mode: CostMode.Calculate);
         Assert.True(calculate.RootElement.GetProperty("totals").GetProperty("costUSD").GetDouble() > 0);
     }
@@ -296,7 +313,8 @@ public class ConfigCodexTests
         Assert.True(today.RootElement.GetProperty("costUSD").GetDouble() > 0); // the daily layer is not read
         using var display = Render(home, "{\"commands\":{\"statusline\":{\"mode\":\"display\"}}}", ReportKind.Today);
         Assert.Equal(0.0, display.RootElement.GetProperty("costUSD").GetDouble());
-        using var range = Render(home, "{\"defaults\":{\"since\":\"2026-01-01\",\"until\":\"2026-01-31\"}}", ReportKind.Today);
+        using var range = Render(home, "{\"defaults\":{\"since\":\"2026-01-01\",\"until\":\"2026-01-31\"}}",
+            ReportKind.Today);
         Assert.Equal("range", range.RootElement.GetProperty("scope").GetString());
         Assert.Equal(210000, range.RootElement.GetProperty("totalTokens").GetInt64() / 2);
     }
@@ -308,7 +326,8 @@ public class ConfigCodexTests
         var error = Assert.Throws<ConfigException>(() => Render(home, "{\"defaults\":{\"mode\":\"bogus\"}}"));
         Assert.Contains("defaults.mode", error.Message, StringComparison.Ordinal);
         var missing = Assert.Throws<ConfigException>(() => CodexReport.RenderJson(new ReportRequest(
-            ReportKind.Daily, [home.PathOf("home")], Now, "UTC", PricingMode.Offline, Config: ConfigSource.Explicit(home.PathOf("missing.json")))));
+            ReportKind.Daily, [home.PathOf("home")], Now, "UTC", PricingMode.Offline,
+            Config: ConfigSource.Explicit(home.PathOf("missing.json")))));
         Assert.Contains("missing.json", missing.Message, StringComparison.Ordinal);
     }
 
@@ -358,7 +377,8 @@ public class ConfigCodexTests
         var service = new UsageService([home.PathOf("home")], ConfigSource.Explicit(path));
         var fast = service.Load(Now, TimeZoneInfo.Utc, null, null);
         var standard = service.Load(Now, TimeZoneInfo.Utc, PricingMode.Offline, SpeedOption.Standard);
-        var plain = new UsageService([home.PathOf("home")], ConfigSource.Explicit(pricedOnly)).Load(Now, TimeZoneInfo.Utc, null, null);
+        var plain = new UsageService([home.PathOf("home")], ConfigSource.Explicit(pricedOnly)).Load(Now,
+            TimeZoneInfo.Utc, null, null);
         Assert.True(fast.Today.CostUsd > standard.Today.CostUsd);
         Assert.Equal(plain.Today.CostUsd, standard.Today.CostUsd);
         Assert.Equal(pricedOnly, plain.ConfigPath);
@@ -372,7 +392,8 @@ public class ConfigCodexTests
     public void UsageServiceUsesTheConfiguredTimezoneUnlessOneIsPassed()
     {
         using var home = Home();
-        string path = home.WriteFile("ccusage.json", "{\"defaults\":{\"offline\":true,\"timezone\":\"Pacific/Kiritimati\"}}");
+        string path = home.WriteFile("ccusage.json",
+            "{\"defaults\":{\"offline\":true,\"timezone\":\"Pacific/Kiritimati\"}}");
         var service = new UsageService([home.PathOf("home")], ConfigSource.Explicit(path));
         // 2026-01-15T12:00Z is already 2026-01-16 in Kiritimati: nothing happened "today" there
         Assert.Equal(new DateOnly(2026, 1, 16), service.Load(Now, null, null, null).Today.From);
@@ -402,8 +423,10 @@ public class ConfigCodexTests
     {
         using var home = Home();
         string path = home.WriteFile(
-            "ccusage.json", "{\"defaults\":{\"offline\":true,\"since\":\"2026-02-01\",\"noCost\":true,\"until\":\"2026-02-02\"}}");
-        var snapshot = new UsageService([home.PathOf("home")], ConfigSource.Explicit(path)).Load(Now, TimeZoneInfo.Utc, null, null);
+            "ccusage.json",
+            "{\"defaults\":{\"offline\":true,\"since\":\"2026-02-01\",\"noCost\":true,\"until\":\"2026-02-02\"}}");
+        var usageService = new UsageService([home.PathOf("home")], ConfigSource.Explicit(path));
+        var snapshot = usageService.Load(Now, TimeZoneInfo.Utc, null, null);
         Assert.Equal(2 * 105000, snapshot.Today.TotalTokens);
         Assert.True(snapshot.Today.CostUsd > 0);
     }

@@ -98,7 +98,7 @@ public static class CodexReport
         var (shared, speedOption) = CodexConfig.ResolveOptions(
             context,
             statusline,
-            new CodexCliOverrides(request.Mode, request.Pricing, request.Speed, ToDay(request.Since), ToDay(request.Until)));
+            new CodexCliOverrides(request.Mode, request.Pricing, request.Speed, request.Since, request.Until));
         CodexConfig.ValidateDateWindow(context, shared, statusline, request.Since is not null, request.Until is not null);
         var timezone = CodexConfig.ResolveTimezone(context, request.TimeZone, statusline);
 
@@ -158,9 +158,4 @@ public static class CodexReport
                 break;
         }
     }
-
-    private static IsoDate? ToDay(DateOnly? date) => ToIso(date);
-
-    internal static IsoDate? ToIso(DateOnly? date) =>
-        date is { } d ? new IsoDate(d.Year, (uint)d.Month, (uint)d.Day) : null;
 }

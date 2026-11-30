@@ -3,7 +3,7 @@ using CodexUsage.Common;
 namespace CodexUsage.Model;
 
 // Port of types/bucket.rs: CodexUsageBucket
-internal struct CodexUsageBucket : IEquatable<CodexUsageBucket>
+internal struct CodexUsageBucket
 {
     public ulong InputTokens;
     public ulong CachedInputTokens;
@@ -39,30 +39,13 @@ internal struct CodexUsageBucket : IEquatable<CodexUsageBucket>
         LongContextCacheCreationTokens = Sat.Add(a.LongContextCacheCreationTokens, b.LongContextCacheCreationTokens),
         LongContextOutputTokens = Sat.Add(a.LongContextOutputTokens, b.LongContextOutputTokens),
     };
-
-    public readonly bool Equals(CodexUsageBucket o) =>
-        InputTokens == o.InputTokens && CachedInputTokens == o.CachedInputTokens
-        && CacheCreationTokens == o.CacheCreationTokens && OutputTokens == o.OutputTokens
-        && LongContextInputTokens == o.LongContextInputTokens
-        && LongContextCachedInputTokens == o.LongContextCachedInputTokens
-        && LongContextCacheCreationTokens == o.LongContextCacheCreationTokens
-        && LongContextOutputTokens == o.LongContextOutputTokens;
-
-    public override readonly bool Equals(object? obj) => obj is CodexUsageBucket b && Equals(b);
-
-    public override readonly int GetHashCode() => HashCode.Combine(
-        InputTokens, CachedInputTokens, CacheCreationTokens, OutputTokens,
-        LongContextInputTokens, LongContextCachedInputTokens, LongContextCacheCreationTokens, LongContextOutputTokens);
-
-    public static bool operator ==(CodexUsageBucket a, CodexUsageBucket b) => a.Equals(b);
-    public static bool operator !=(CodexUsageBucket a, CodexUsageBucket b) => !a.Equals(b);
 }
 
 // Port of types/bucket.rs: TierBuckets ([CodexUsageBucket; 4], Copy).
 // Copy-by-value struct. The ref-returning indexer allows in-place mutation when the
 // TierBuckets lives in a field (not a property/local copy):
 //   model.TierUsage[tier] += usage;   // Rust: self.tier_usage[tier] += usage
-internal struct TierBuckets : IEquatable<TierBuckets>
+internal struct TierBuckets
 {
     private CodexUsageBucket _b0, _b1, _b2, _b3;
 
@@ -90,12 +73,6 @@ internal struct TierBuckets : IEquatable<TierBuckets>
         a._b3 += b._b3;
         return a;
     }
-
-    public readonly bool Equals(TierBuckets o) => _b0 == o._b0 && _b1 == o._b1 && _b2 == o._b2 && _b3 == o._b3;
-    public override readonly bool Equals(object? obj) => obj is TierBuckets t && Equals(t);
-    public override readonly int GetHashCode() => HashCode.Combine(_b0, _b1, _b2, _b3);
-    public static bool operator ==(TierBuckets a, TierBuckets b) => a.Equals(b);
-    public static bool operator !=(TierBuckets a, TierBuckets b) => !a.Equals(b);
 }
 
 // Port of types/bucket.rs: ConfiguredTiers (bitmask over tier index)

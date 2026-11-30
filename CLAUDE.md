@@ -21,6 +21,8 @@ Never WebFetch GitHub for source — WebFetch returns a summary, and the port ne
   the date-bound file pre-filter (read all files, then filter events), symlink deferral, parallelism
   (process files sequentially in the deterministic order the Rust results are equivalent to).
 - Deliberate deviation: the shipped LiteLLM rows are trimmed to OpenAI/Claude/Gemini; tests load the full ccusage set (`tests/CodexUsage.Tests/Data/litellm-pricing-ccusage.json.gz`) through `EmbeddedSources.UseLiteLlmPricingForTests`.
+  Instants outside the .NET `DateTime` range (minus one day of offset slack) and dates outside years 1–9999 are treated as unparseable (Rust/jiff accepts e.g. year 0000), so native date APIs never throw.
+  Instants outside the .NET DateTime range (minus one day of offset slack) and dates outside years 1–9999 are treated as unparseable (Rust/jiff accepts e.g. year 0000).
 
 ## Layout (`src/CodexUsage`, namespace = `CodexUsage.<Folder>`)
 | Folder | Contents |

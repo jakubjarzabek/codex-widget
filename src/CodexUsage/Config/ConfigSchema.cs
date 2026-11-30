@@ -231,7 +231,7 @@ internal static class ConfigSchema
                 {
                     return InvalidType(value, "a string");
                 }
-                return ParseDateBound(value.StringValue) is null
+                return DateUtils.ParseDateBound(value.StringValue) is null
                     ? "not a valid date. Expected " + DateBoundFormats
                     : null;
             case FieldType.CostMode:
@@ -379,47 +379,6 @@ internal static class ConfigSchema
         return millis >= 1.0 && millis <= 9223372036854775807.0 ? null : error;
     }
 
-    /// <summary>Port of date.rs: DateBound::parse (<c>YYYY-MM-DD</c> or <c>YYYYMMDD</c>, a real calendar date).</summary>
-    public static IsoDate? ParseDateBound(string value)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(value);
-        uint? year, month, day;
-        if (bytes.Length == 10 && bytes[4] == (byte)'-' && bytes[7] == (byte)'-')
-        {
-            year = DateUtils.ParseDigits(bytes.AsSpan(0, 4));
-            month = DateUtils.ParseDigits(bytes.AsSpan(5, 2));
-            day = DateUtils.ParseDigits(bytes.AsSpan(8, 2));
-        }
-        else if (bytes.Length == 8)
-        {
-            year = DateUtils.ParseDigits(bytes.AsSpan(0, 4));
-            month = DateUtils.ParseDigits(bytes.AsSpan(4, 2));
-            day = DateUtils.ParseDigits(bytes.AsSpan(6, 2));
-        }
-        else
-        {
-            return null;
-        }
-        if (year is not { } y || month is not { } m || day is not { } d || y > int.MaxValue)
-        {
-            return null;
-        }
-        return IsoDate.FromYmd((int)y, m, d);
-    }
-
-    /// <summary>Port of date.rs: <c>impl Display for DateBound</c> ("{year:04}{month:02}{day:02}").</summary>
-    public static string FormatDateBound(IsoDate date) =>
-        DateUtils.Pad(date.Year, 4) + DateUtils.Pad(date.Month, 2) + DateUtils.Pad(date.Day, 2);
-
-    /// <summary>Port of the derived <c>Ord</c> of <c>IsoDate</c> / <c>DateBound</c> (year, month, day).</summary>
-    public static int CompareDates(IsoDate a, IsoDate b)
-    {
-        int c = a.Year.CompareTo(b.Year);
-        if (c != 0)
-        {
-            return c;
-        }
-        c = a.Month.CompareTo(b.Month);
-        return c != 0 ? c : a.Day.CompareTo(b.Day);
-    }
+    public static string FormatDateBound(DateOnly date) =>
+        date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 }

@@ -63,7 +63,7 @@ internal static class CodexFixtures
         IReadOnlyList<CodexUsageSource> sources, ReportKind kind, string timezone = "UTC",
         DateOnly? since = null, DateOnly? until = null)
     {
-        var window = new ReportWindow(CodexReport.ToIso(since), CodexReport.ToIso(until), DateUtils.ResolveTz(timezone));
+        var window = new ReportWindow(since, until, DateUtils.ResolveTz(timezone));
         return Aggregator.LoadGroupsFromSources(sources, window, kind, PricingMap.LoadEmbedded());
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodexUsage.Common;
 using CodexUsage.Config;
 using CodexUsage.Tests.Paths;
@@ -7,6 +8,8 @@ namespace CodexUsage.Tests.Config;
 /// <summary>Helpers shared by the config tests. Nothing here reads the real environment or the real user config.</summary>
 internal static class ConfigTestSupport
 {
+    internal static string? DateText(DateOnly? d) => d?.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
     public static CfgValue Json(string raw)
     {
         var value = CfgValue.TryParse(raw, out string? error);
@@ -58,6 +61,4 @@ internal static class ConfigTestSupport
         Assert.Contains("ccusage.json:", error, StringComparison.Ordinal);
         Assert.EndsWith(detail, error, StringComparison.Ordinal);
     }
-
-    public static string? DateText(IsoDate? date) => date is { } d ? ConfigSchema.FormatDateBound(d) : null;
 }

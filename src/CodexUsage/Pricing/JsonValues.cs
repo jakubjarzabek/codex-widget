@@ -9,13 +9,10 @@ internal static class JsonValues
 {
     internal static double ToF64(JsonElement element)
     {
-        if (element.ValueKind != JsonValueKind.Number)
-            throw new JsonException("invalid type: expected f64");
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value)) 
+            return value;
         
-        // TryGetDouble rejects values that overflow to infinity, as serde does ("number out of range").
-        if (!element.TryGetDouble(out double value))
-            throw new JsonException("number out of range");
-        return value;
+        throw new JsonException("invalid type: expected f64");
     }
 
     internal static ulong ToU64(JsonElement element)

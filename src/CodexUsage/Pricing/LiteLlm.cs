@@ -5,7 +5,6 @@ namespace CodexUsage.Pricing;
 // Port of litellm.rs
 internal sealed partial class PricingMap
 {
-    // Port of litellm.rs: LiteLlmPricing
     private sealed class LiteLlmPricing
     {
         public double? InputCostPerToken;
@@ -25,14 +24,12 @@ internal sealed partial class PricingMap
         public bool HasProviderSpecificEntry;
     }
 
-    // Port of litellm.rs: PricingMap::load_json
     public int LoadJson(string json)
     {
-        LiteLlmSources? sources = EmbeddedSources.LiteLlmSources();
-        if (sources == null)
-        {
+        var sources = EmbeddedSources.LiteLlmSources();
+        if (sources is null)
             return 0;
-        }
+        
         JsonDocument document;
         try
         {
@@ -42,12 +39,14 @@ internal sealed partial class PricingMap
         {
             return 0;
         }
+        
         using (document)
         {
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return 0;
             }
+            
             // FxHashMap<String, Value>: a later duplicate replaces an earlier one. Rust iterates in hash order;
             // the order is unobservable for the embedded path (rows are stored sorted) and is document order here.
             var raw = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -65,31 +64,21 @@ internal sealed partial class PricingMap
             foreach (string model in order)
             {
                 LiteLlmPricing? pricing = ParseLiteLlmPricing(raw[model]);
-                if (pricing == null)
-                {
+                
+                if (pricing is null || pricing.InputCostPerToken is not { } input || pricing.OutputCostPerToken is not { } output)
                     continue;
-                }
-                if (pricing.InputCostPerToken is not { } input)
-                {
-                    continue;
-                }
-                if (pricing.OutputCostPerToken is not { } output)
-                {
-                    continue;
-                }
+                
                 string? provider = pricing.LitellmProvider;
                 (Scope scope, string? vendorId) = provider != null
                     ? RowFunctions.RowScope(model, provider, sources.DirectProviders)
                     : (Scope.Hosted, null);
+                
                 bool free = input == 0.0 && output == 0.0;
                 if (free && scope == Scope.Hosted && !model.Contains('/'))
-                {
                     continue;
-                }
+                
                 if (free && provider != null && sources.ZeroTokenRateUnpricedProviders.Any(id => string.Equals(id, provider, StringComparison.Ordinal)))
-                {
                     continue;
-                }
 
                 PublishedSpeed providerSpecific = pricing.HasProviderSpecificEntry
                     ? new PublishedSpeed { Fast = pricing.ProviderSpecificFast, Ultrafast = null, Flex = pricing.ProviderSpecificFlex }
@@ -143,7 +132,6 @@ internal sealed partial class PricingMap
         }
     }
 
-    // Port of litellm.rs: parse_litellm_pricing (serde_json::from_value::<LiteLlmPricing>, then input and output required)
     private static LiteLlmPricing? ParseLiteLlmPricing(JsonElement value)
     {
         try
@@ -168,6 +156,7 @@ internal sealed partial class PricingMap
                 MaxInputTokens = JsonValues.OptionalU64(value, "max_input_tokens"),
                 LitellmProvider = JsonValues.OptionalString(value, "litellm_provider"),
             };
+            
             if (value.TryGetProperty("provider_specific_entry", out JsonElement entry) && entry.ValueKind != JsonValueKind.Null)
             {
                 if (entry.ValueKind != JsonValueKind.Object)
@@ -178,7 +167,7 @@ internal sealed partial class PricingMap
                 pricing.ProviderSpecificFast = JsonValues.OptionalF64(entry, "fast");
                 pricing.ProviderSpecificFlex = JsonValues.OptionalF64(entry, "flex");
             }
-            return pricing.InputCostPerToken.HasValue && pricing.OutputCostPerToken.HasValue ? pricing : null;
+            return pricing is { InputCostPerToken: not null, OutputCostPerToken: not null } ? pricing : null;
         }
         catch (JsonException)
         {

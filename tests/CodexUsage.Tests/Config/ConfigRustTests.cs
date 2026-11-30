@@ -279,8 +279,8 @@ public class ConfigRustTests
             "daily", null, "daily");
         var shared = new SharedArgs();
         config.ApplyShared(shared);
-        Assert.Equal("20260101", DateText(shared.Since));
-        Assert.Equal("20260131", DateText(shared.Until));
+        Assert.Equal("20260101", ConfigTestSupport.DateText(shared.Since));
+        Assert.Equal("20260131", ConfigTestSupport.DateText(shared.Until));
         Assert.True(shared.Json);
         Assert.Equal(CostMode.Calculate, shared.Mode);
         Assert.True(shared.Debug);
@@ -326,7 +326,7 @@ public class ConfigRustTests
             var shared = new SharedArgs();
             config.ApplyShared(shared);
             Assert.True(mode == shared.Mode, name);
-            Assert.True("20260101" == DateText(shared.Since), name);
+            Assert.True("20260101" == ConfigTestSupport.DateText(shared.Since), name);
         }
     }
 
@@ -341,7 +341,7 @@ public class ConfigRustTests
             var shared = new SharedArgs();
             config.ApplyShared(shared);
             Assert.Equal(CostMode.Calculate, shared.Mode);
-            Assert.Equal("20260101", DateText(shared.Since));
+            Assert.Equal("20260101", ConfigTestSupport.DateText(shared.Since));
         }
     }
 
@@ -466,9 +466,11 @@ public class ConfigRustTests
         var shared = new SharedArgs();
         Assert.Null(config.ConfigError());
         config.ApplyShared(shared);
-        Assert.Equal("20260101", DateText(shared.Since));
-        Assert.Equal("20260131", DateText(shared.Until));
+        Assert.Equal("20260101", ConfigTestSupport.DateText(shared.Since));
+        Assert.Equal("20260131", ConfigTestSupport.DateText(shared.Until));
     }
+
+
 
     [Fact]
     public void LoadsTheUserConfigFromXdgConfigHome()

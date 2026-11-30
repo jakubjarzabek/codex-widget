@@ -47,9 +47,6 @@ public sealed class TrayIcon : IDisposable
 
     public void SetText(string text) => _icon.Text = text.Length > 63 ? text[..63] : text;
 
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
-
     private static Icon CreateIcon()
     {
         using var bmp = new Bitmap(32, 32);
@@ -80,4 +77,7 @@ public sealed class TrayIcon : IDisposable
         _icon.Visible = false;
         _icon.Dispose();
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
 }
