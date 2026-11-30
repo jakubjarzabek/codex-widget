@@ -6,7 +6,7 @@ The numbers are computed exactly like `ccusage codex daily` and `ccusage codex m
 
 ## Layout
 
-- `CodexWidget.sln`: solution file
+- `CodexWidget.slnx`: solution file
 - `src/CodexUsage/`: class library, the ccusage port (usage parsing, pricing, reports)
 - `src/CodexWidget/`: WPF desktop widget (net10.0-windows)
 - `tools/CodexUsage.Cli/`: console tool that prints ccusage-format JSON
@@ -20,7 +20,7 @@ The numbers are computed exactly like `ccusage codex daily` and `ccusage codex m
 ## Build and test
 
 ```bash
-dotnet build CodexWidget.sln
+dotnet build CodexWidget.slnx
 dotnet test
 ```
 
