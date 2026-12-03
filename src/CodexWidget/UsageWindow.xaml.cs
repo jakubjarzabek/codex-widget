@@ -99,7 +99,10 @@ public partial class UsageWindow : Window
         try
         {
             var hwnd = new WindowInteropHelper(anchor).Handle;
-            var r = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+            var mon = Native.MonitorFromWindow(hwnd, Native.MONITOR_DEFAULTTONEAREST);
+            var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
+            if (mon == IntPtr.Zero || !Native.GetMonitorInfoW(mon, ref info)) throw new InvalidOperationException("no monitor info");
+            var r = info.rcWork;
             var src = PresentationSource.FromVisual(anchor);
             var m = src?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
             var tl = m.Transform(new Point(r.Left, r.Top));
